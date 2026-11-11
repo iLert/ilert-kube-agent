@@ -2,7 +2,6 @@ package commander
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -11,8 +10,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/iLert/ilert-kube-agent/pkg/config"
 	"github.com/rs/zerolog/log"
-	appsv1 "k8s.io/api/apps/v1"
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
@@ -59,7 +56,7 @@ func RollbackWorkloadByPodNameHandler(ctx *gin.Context, cfg *config.Config) {
 	})
 }
 
-func rollbackWorkloadByPodName(clientset *kubernetes.Clientset, namespace, podName string, waitTimeout time.Duration) (*string, error, bool) {
+func rollbackWorkloadByPodName(clientset kubernetes.Interface, namespace, podName string, waitTimeout time.Duration) (*string, error, bool) {
 	workload, err, isPodNotFound := FindWorkloadByPodName(clientset, namespace, podName)
 	if err != nil {
 		log.Error().Err(err).
@@ -88,7 +85,7 @@ func rollbackWorkloadByPodName(clientset *kubernetes.Clientset, namespace, podNa
 	}
 }
 
-func rollbackDeployment(clientset *kubernetes.Clientset, namespace, deploymentName string, waitTimeout time.Duration) (*string, error) {
+func rollbackDeployment(clientset kubernetes.Interface, namespace, deploymentName string, waitTimeout time.Duration) (*string, error) {
 	deployment, err := clientset.AppsV1().Deployments(namespace).Get(context.TODO(), deploymentName, metav1.GetOptions{})
 	if err != nil {
 		log.Error().Err(err).
@@ -98,13 +95,12 @@ func rollbackDeployment(clientset *kubernetes.Clientset, namespace, deploymentNa
 		return nil, fmt.Errorf("failed to get deployment: %v", err)
 	}
 
-	// Get current replica sets to find the previous one
+	// The current replica set, to recognise the new pod once the rollback rolls out
 	_, _, currentRS, err := GetAllReplicaSets(deployment, clientset.AppsV1())
 	if err != nil {
 		return nil, fmt.Errorf("failed to get replica sets: %v", err)
 	}
 
-	// Get all replica sets to find the previous one
 	rsList, err := clientset.AppsV1().ReplicaSets(namespace).List(context.TODO(), metav1.ListOptions{
 		LabelSelector: metav1.FormatLabelSelector(deployment.Spec.Selector),
 	})
@@ -112,42 +108,21 @@ func rollbackDeployment(clientset *kubernetes.Clientset, namespace, deploymentNa
 		return nil, fmt.Errorf("failed to list replica sets: %v", err)
 	}
 
-	// Find the previous replica set (not the current one)
-	var previousRS *appsv1.ReplicaSet
-	for i := range rsList.Items {
-		rs := &rsList.Items[i]
-		if currentRS != nil && rs.UID == currentRS.UID {
-			continue // Skip current replica set
-		}
-		if metav1.IsControlledBy(rs, deployment) {
-			if previousRS == nil || rs.CreationTimestamp.Before(&previousRS.CreationTimestamp) {
-				previousRS = rs
-			}
-		}
-	}
-
+	previousRS := previousReplicaSet(deployment, rsList.Items)
 	if previousRS == nil {
 		return nil, fmt.Errorf("no previous replica set found for rollback")
 	}
 
-	// Create rollback patch to revert to previous replica set
-	rollbackPatch := map[string]interface{}{
-		"spec": map[string]interface{}{
-			"template": previousRS.Spec.Template,
-		},
-	}
-
-	patchBytes, err := json.Marshal(rollbackPatch)
+	patchBytes, err := deploymentRollbackPatch(previousRS)
 	if err != nil {
 		log.Error().Err(err).
 			Str("deployment_name", deploymentName).
 			Str("namespace", namespace).
 			Msg("failed to marshal rollback patch")
-		return nil, fmt.Errorf("failed to marshal rollback patch: %v", err)
+		return nil, err
 	}
 
-	// Apply the rollback patch
-	_, err = clientset.AppsV1().Deployments(namespace).Patch(context.TODO(), deploymentName, types.MergePatchType, patchBytes, metav1.PatchOptions{})
+	_, err = clientset.AppsV1().Deployments(namespace).Patch(context.TODO(), deploymentName, types.JSONPatchType, patchBytes, metav1.PatchOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("failed to rollback deployment: %v", err)
 	}
@@ -170,7 +145,7 @@ func rollbackDeployment(clientset *kubernetes.Clientset, namespace, deploymentNa
 	return newPodName, nil
 }
 
-func rollbackStatefulSet(clientset *kubernetes.Clientset, namespace, statefulSetName string, waitTimeout time.Duration) (*string, error) {
+func rollbackStatefulSet(clientset kubernetes.Interface, namespace, statefulSetName string, waitTimeout time.Duration) (*string, error) {
 	statefulSet, err := clientset.AppsV1().StatefulSets(namespace).Get(context.TODO(), statefulSetName, metav1.GetOptions{})
 	if err != nil {
 		log.Error().Err(err).
@@ -194,42 +169,14 @@ func rollbackStatefulSet(clientset *kubernetes.Clientset, namespace, statefulSet
 		return nil, fmt.Errorf("failed to list controller revisions: %v", err)
 	}
 
-	// Find the previous controller revision (not the current one)
-	var previousRevision *appsv1.ControllerRevision
-	for i := range revisionList.Items {
-		revision := &revisionList.Items[i]
-		if revision.Name == currentRevision {
-			continue // Skip current revision
-		}
-		if metav1.IsControlledBy(revision, statefulSet) {
-			if previousRevision == nil || revision.CreationTimestamp.Before(&previousRevision.CreationTimestamp) {
-				previousRevision = revision
-			}
-		}
-	}
-
+	previousRevision := previousControllerRevision(statefulSet, revisionList.Items)
 	if previousRevision == nil {
 		return nil, fmt.Errorf("no previous revision found for rollback")
 	}
 
-	// Create rollback patch to revert to previous revision
-	rollbackPatch := map[string]interface{}{
-		"spec": map[string]interface{}{
-			"template": previousRevision.Data,
-		},
-	}
-
-	patchBytes, err := json.Marshal(rollbackPatch)
-	if err != nil {
-		log.Error().Err(err).
-			Str("statefulset_name", statefulSetName).
-			Str("namespace", namespace).
-			Msg("failed to marshal rollback patch")
-		return nil, fmt.Errorf("failed to marshal rollback patch: %v", err)
-	}
-
-	// Apply the rollback patch
-	_, err = clientset.AppsV1().StatefulSets(namespace).Patch(context.TODO(), statefulSetName, types.MergePatchType, patchBytes, metav1.PatchOptions{})
+	// A ControllerRevision's data is already the strategic merge patch that restores its template
+	// ({"spec":{"template":{..., "$patch":"replace"}}}), which is what `kubectl rollout undo` applies.
+	_, err = clientset.AppsV1().StatefulSets(namespace).Patch(context.TODO(), statefulSetName, types.StrategicMergePatchType, previousRevision.Data.Raw, metav1.PatchOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("failed to rollback statefulset: %v", err)
 	}
@@ -252,7 +199,7 @@ func rollbackStatefulSet(clientset *kubernetes.Clientset, namespace, statefulSet
 	return newPodName, nil
 }
 
-func rollbackDaemonSet(clientset *kubernetes.Clientset, namespace, daemonSetName string, waitTimeout time.Duration) (*string, error) {
+func rollbackDaemonSet(clientset kubernetes.Interface, namespace, daemonSetName string, waitTimeout time.Duration) (*string, error) {
 	daemonSet, err := clientset.AppsV1().DaemonSets(namespace).Get(context.TODO(), daemonSetName, metav1.GetOptions{})
 	if err != nil {
 		log.Error().Err(err).
@@ -270,48 +217,13 @@ func rollbackDaemonSet(clientset *kubernetes.Clientset, namespace, daemonSetName
 		return nil, fmt.Errorf("failed to list controller revisions: %v", err)
 	}
 
-	// Find the previous controller revision (not the current one)
-	// For DaemonSets, we'll look for the most recent revision that's not the current one
-	var previousRevision *appsv1.ControllerRevision
-	for i := range revisionList.Items {
-		revision := &revisionList.Items[i]
-		if metav1.IsControlledBy(revision, daemonSet) {
-			// Skip the current revision by checking if it matches the current template
-			// Decode the RawExtension to PodTemplateSpec for comparison
-			var template corev1.PodTemplateSpec
-			if err := json.Unmarshal(revision.Data.Raw, &template); err == nil {
-				if equalIgnoreHash(&template, &daemonSet.Spec.Template) {
-					continue
-				}
-			}
-			if previousRevision == nil || revision.CreationTimestamp.Before(&previousRevision.CreationTimestamp) {
-				previousRevision = revision
-			}
-		}
-	}
-
+	previousRevision := previousControllerRevision(daemonSet, revisionList.Items)
 	if previousRevision == nil {
 		return nil, fmt.Errorf("no previous revision found for rollback")
 	}
 
-	// Create rollback patch to revert to previous revision
-	rollbackPatch := map[string]interface{}{
-		"spec": map[string]interface{}{
-			"template": previousRevision.Data,
-		},
-	}
-
-	patchBytes, err := json.Marshal(rollbackPatch)
-	if err != nil {
-		log.Error().Err(err).
-			Str("daemonset_name", daemonSetName).
-			Str("namespace", namespace).
-			Msg("failed to marshal rollback patch")
-		return nil, fmt.Errorf("failed to marshal rollback patch: %v", err)
-	}
-
-	// Apply the rollback patch
-	_, err = clientset.AppsV1().DaemonSets(namespace).Patch(context.TODO(), daemonSetName, types.MergePatchType, patchBytes, metav1.PatchOptions{})
+	// Same patch format as for a StatefulSet: the revision's data restores its template.
+	_, err = clientset.AppsV1().DaemonSets(namespace).Patch(context.TODO(), daemonSetName, types.StrategicMergePatchType, previousRevision.Data.Raw, metav1.PatchOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("failed to rollback daemonset: %v", err)
 	}
