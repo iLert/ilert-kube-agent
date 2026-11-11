@@ -1,0 +1,117 @@
+# Read everywhere, write only in the namespaces you choose. Use this file instead of
+# deployment/standard/20-role.yaml.
+#
+# The ClusterRole is the read-only one (deployment/rbac/read-only). The Role and RoleBinding at the end
+# grant the write tools, for one namespace: copy both once per namespace the agent may change, and set
+# `namespace` in each copy. A write tool called for a pod in any other namespace is refused by Kubernetes
+# with 403 Forbidden.
+---
+kind: ClusterRole
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: ilert-kube-agent
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - nodes
+      - pods
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - "metrics.k8s.io"
+    resources:
+      - nodes
+      - pods
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resources:
+      - pods/log
+    verbs:
+      - get
+  - apiGroups:
+      - "coordination.k8s.io"
+    resources:
+      - leases
+    verbs:
+      - create
+  - apiGroups:
+      - "coordination.k8s.io"
+    resources:
+      - leases
+    verbs:
+      - get
+      - update
+    resourceNames:
+      - "ilert-kube-agent"
+---
+kind: ClusterRoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: ilert-kube-agent
+subjects:
+  - kind: ServiceAccount
+    name: ilert-kube-agent
+    namespace: kube-system
+roleRef:
+  kind: ClusterRole
+  name: ilert-kube-agent
+  apiGroup: rbac.authorization.k8s.io
+---
+# Write tools in one namespace. Copy this Role and the RoleBinding below once per namespace.
+kind: Role
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: ilert-kube-agent-write
+  namespace: my-app # the namespace the agent may change
+rules:
+  # delete_pod
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - delete
+  # find the workload that owns a pod
+  - apiGroups:
+      - "apps"
+    resources:
+      - replicasets
+    verbs:
+      - get
+      - list
+  # patch_*_workload_by_pod, scale_workload_by_pod, rollback_workload_by_pod
+  - apiGroups:
+      - "apps"
+    resources:
+      - deployments
+      - statefulsets
+      - daemonsets
+    verbs:
+      - get
+      - patch
+  # rollback_workload_by_pod on a StatefulSet or DaemonSet
+  - apiGroups:
+      - "apps"
+    resources:
+      - controllerrevisions
+    verbs:
+      - list
+---
+kind: RoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: ilert-kube-agent-write
+  namespace: my-app # the same namespace as the Role above
+subjects:
+  - kind: ServiceAccount
+    name: ilert-kube-agent
+    namespace: kube-system
+roleRef:
+  kind: Role
+  name: ilert-kube-agent-write
+  apiGroup: rbac.authorization.k8s.io

@@ -1,0 +1,61 @@
+# Read-only permissions for ilert-kube-agent. Use this file instead of deployment/standard/20-role.yaml.
+#
+# The agent can watch pods and nodes, read pod logs and metrics, and run its alarms. Every write tool
+# (delete a pod, patch resources, scale, roll back) is refused by Kubernetes with 403 Forbidden.
+# The only write left is the agent's own leader-election lease.
+---
+kind: ClusterRole
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: ilert-kube-agent
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - nodes
+      - pods
+    verbs:
+      - get
+      - list
+      - watch
+  - apiGroups:
+      - "metrics.k8s.io"
+    resources:
+      - nodes
+      - pods
+    verbs:
+      - get
+  - apiGroups:
+      - ""
+    resources:
+      - pods/log
+    verbs:
+      - get
+  - apiGroups:
+      - "coordination.k8s.io"
+    resources:
+      - leases
+    verbs:
+      - create
+  - apiGroups:
+      - "coordination.k8s.io"
+    resources:
+      - leases
+    verbs:
+      - get
+      - update
+    resourceNames:
+      - "ilert-kube-agent"
+---
+kind: ClusterRoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: ilert-kube-agent
+subjects:
+  - kind: ServiceAccount
+    name: ilert-kube-agent
+    namespace: kube-system
+roleRef:
+  kind: ClusterRole
+  name: ilert-kube-agent
+  apiGroup: rbac.authorization.k8s.io
