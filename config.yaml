@@ -1,5 +1,5 @@
 settings:
-  ## (REQUIRED) The iLert alert source api key
+  ## (REQUIRED) The ilert alert source API key
   ## You can provide a single API key or multiple API keys separated by commas
   ## Single API key: apiKey: "your-single-api-key-here"
   ## Multiple API keys: apiKey: "api-key-1,api-key-2,api-key-3"
@@ -14,8 +14,8 @@ settings:
   ## The Kubernetes API server should be accessed without verifying the TLS certificate. Overrides any value in kubeconfig. Only required if out-of-cluster.
   # insecure: false
 
-  ## Namespace in which agent run.
-  namespace: kube-systems
+  ## Namespace of the leader election lease (the namespace the agent runs in).
+  namespace: kube-system
 
   ## The lease lock resource name
   electionID: ilert-kube-agent
@@ -42,6 +42,9 @@ alarms:
   pods:
     ## Enables all pod alarms
     enabled: false
+
+    ## Send a resolve event when a pod is back under its CPU/memory thresholds
+    # sendResolveEvents: false
 
     terminate:
       ## Enables terminate pod alarms
@@ -86,8 +89,11 @@ alarms:
         threshold: 90
 
   nodes:
-    ## Enables all pod alarms
+    ## Enables all node alarms
     enabled: true
+
+    ## Send a resolve event when a node is back under its CPU/memory thresholds
+    # sendResolveEvents: false
 
     terminate:
       ## Enables terminate node alarms
@@ -115,12 +121,12 @@ alarms:
 
 links:
   pods:
-    ## Pods URL for the alarm-related alert. Your can use following mustache variables here: pod_namespace, pod_name, cluster_name
+    ## Pods URL for the alarm-related alert. You can use the following mustache variables here: pod_namespace, pod_name
     # - name: Metrics
     #   href: "https://grafana.example.com/d/kubernetes/kubernetes-overview?var-Node=All&var-Pod={{pod_name}}"
     # - name: Logs
     #   href: "https://grafana.example.com/explore?left=%5B%22now-1h%22,%22now%22,%22Loki%22,%7B%22expr%22:%22%7Binstance%3D%5C%22{{pod_name}}%5C%22,namespace%3D%5C%22{{pod_namespace}}%5C%22%7D%22%7D%5D"
   nodes:
-    ## Nodes URL for the alarm-related alert. Your can use following mustache variables here: node_name, cluster_name
+    ## Nodes URL for the alarm-related alert. You can use the following mustache variables here: node_name
     # - name: Metrics
     #   href: "https://grafana.example.com/d/kubernetes/kubernetes-overview?var-Node={{node_name}}"

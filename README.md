@@ -1,153 +1,264 @@
 # ilert-kube-agent
 
-[![Build Status](https://github.com/iLert/ilert-kube-agent/workflows/docker-release/badge.svg)](https://github.com/iLert/ilert-kube-agent/actions)
-[![Go Report Card](https://goreportcard.com/badge/github.com/iLert/ilert-kube-agent)](https://goreportcard.com/report/github.com/iLert/ilert-kube-agent) [![GoDoc](https://godoc.org/github.com/iLert/ilert-kube-agent?status.svg)](https://godoc.org/github.com/iLert/ilert-kube-agent)
-[![Docker Pulls](https://img.shields.io/docker/pulls/ilert/ilert-kube-agent.svg?maxAge=604800)](https://hub.docker.com/r/ilert/ilert-kube-agent)
+[![CI](https://github.com/iLert/ilert-kube-agent/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/iLert/ilert-kube-agent/actions/workflows/ci.yml)
+[![Docker Pulls](https://img.shields.io/docker/pulls/ilert/ilert-kube-agent.svg)](https://hub.docker.com/r/ilert/ilert-kube-agent)
 
-ilert-kube-agent is a service that listens to the Kubernetes API
-server and generates alerts about the health state of the pods and the nodes.
+ilert-kube-agent runs in your Kubernetes cluster, watches the Kubernetes API and sends alert events to an
+[ilert Kubernetes alert source](https://docs.ilert.com/integrations/inbound-integrations/kubernetes) when pods
+or nodes are unhealthy: containers terminated (for example `OOMKilled`, `Error`, `Evicted`), containers stuck
+waiting (for example `CrashLoopBackOff`, `ImagePullBackOff`), restart counts over a threshold, and pods or nodes
+using more than a set percentage of their CPU or memory limit or capacity. Pod status alerts include the last
+lines of the container log, and alerts can carry links you configure. You can run several replicas; leader
+election keeps one of them active. Optionally, the agent serves an authenticated HTTP API that ilert's AI agent
+uses to read pods and logs, delete pods, change workload resources and roll workloads back.
 
-<sub>Node alert example:</sup>
+Node alert example:
+
 ![Node alert example](img/slack_node_cpu_alert.png)
 
-<sub>Pod alert example:</sup>
+Pod alert example:
+
 ![Pod alert example](img/slack_pod_cpu_alert.png)
 
-## Configuration
+## Requirements
 
-### API Key Configuration
+- A Kubernetes cluster and permission to create a ClusterRole and ClusterRoleBinding (cluster-admin or
+  equivalent).
+- [metrics-server](https://github.com/kubernetes-sigs/metrics-server) (the `metrics.k8s.io` API) for the CPU and
+  memory alarms. The other alarms work without it.
+- An ilert alert source of type Kubernetes and its integration key (called `apiKey` below). The
+  [Kubernetes integration guide](https://docs.ilert.com/integrations/inbound-integrations/kubernetes) shows how to
+  create one.
 
-The iLert kube agent requires an API key to send alerts to iLert. You can configure a single API key or multiple API keys separated by commas.
+The image `ilert/ilert-kube-agent` is built for `linux/amd64` and `linux/arm64` from v2.8.0 on (`linux/amd64`
+only before).
 
-**Single API Key:**
-```yaml
-settings:
-  apiKey: "your-single-api-key-here"
-```
+## Install
 
-**Multiple API Keys:**
-```yaml
-settings:
-  apiKey: "api-key-1,api-key-2,api-key-3"
-```
+Replace `v2.8.0` below with the [latest release](https://github.com/iLert/ilert-kube-agent/releases/latest).
+The Helm chart and the Terraform module default to older agent versions, so set the image tag explicitly.
 
-When multiple API keys are provided, the agent will send alerts to all configured iLert alert sources. This is useful for:
-- Sending alerts to multiple teams or environments
-- Redundancy and failover scenarios
-- Different alert routing based on API key configuration
-
-**Environment Variable:**
-You can also set the API key using the `ILERT_API_KEY` environment variable:
-```bash
-export ILERT_API_KEY="api-key-1,api-key-2,api-key-3"
-```
-
-## Usage
-
-Simply build and run ilert-kube-agent to get Kubernetes cluster alarms.
-| Flag | Description |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--alarms.cluster.enabled` | Enables cluster alarms. Triggers an alarm if any cluster problem occurred e.g. API server not available [Default: true] |
-| `--alarms.pods.terminate.enabled` | Enables terminate pod alarms. Triggers an alarm if any pod terminated e.g. Terminated, OOMKilled, Error, ContainerCannotRun, DeadlineExceeded, Evicted [Default: true] |
-| `--alarms.pods.waiting.enabled` | Enables waiting pod alarms. Triggers an alarm if any pod in waiting status e.g. CrashLoopBackOff, ErrImagePull, ImagePullBackOff, CreateContainerConfigError, InvalidImageName, CreateContainerError [Default: true] |
-| `--alarms.pods.restarts.enabled` | Enables restarts pod alarms. Triggers an alarm if any pod restarts count reached threshold [Default: true] |
-| `--alarms.pods.resources.cpu.enabled` | Enables pod CPU resource alarms. Triggers an alarm if any pod reaches CPU limit [Default: true] |
-| `--alarms.pods.resources.memory.enabled` | Enables pod CPU resource alarms. Triggers an alarm if any pod reaches memory limit [Default: true] |
-| `--alarms.nodes.terminate.enabled` | Enables terminate node alarms. Triggers an alarm if any node terminated. [Default: true] |
-| `--alarms.nodes.resources.cpu.enabled` | Enables node CPU resource alarms. Triggers an alarm if any node reaches CPU limit [Default: true] |
-| `--alarms.nodes.resources.memory.enabled` | Enables node CPU resource alarms. Triggers an alarm if any node reaches memory limit [Default: true] |
-
-## Deployment
-
-**Note:** Google Kubernetes Engine (GKE) Users - GKE has strict role permissions that will prevent the kube-state-metrics roles and role bindings from being created. To work around this, you can give your GCP identity the cluster-admin role by running the following one-liner:
-
-```sh
-kubectl create clusterrolebinding cluster-admin-binding --clusterrole=cluster-admin --user=$(gcloud info --format='value(config.account)')
-```
-
-### Helm Deployment (recommended)
+### Helm
 
 ```sh
 helm repo add ilert https://ilert.github.io/charts/
 helm repo update
 
-helm upgrade --install --namespace kube-systems \
-    ilert-kube-agent ilert/ilert-kube-agent \
-    --set config.settings.apiKey="<YOUR KEY HERE>" \
-    --set inClusterRoutesEnabled=true \
-    --set config.settings.httpAuthorizationKey="<HTTP AUTHORIZATION HERE>"
+helm upgrade --install ilert-kube-agent ilert/ilert-kube-agent \
+  --namespace kube-system \
+  --set image.tag=v2.8.0 \
+  --set config.settings.apiKey="<your integration key>"
 ```
 
-**Note:** In-cluster HTTP routes are only functional when both `inClusterRoutesEnabled` is `true` and `config.settings.httpAuthorizationKey` is set. If `config.settings.httpAuthorizationKey` is not given, a random alphanumeric string with 64 characters will be generated.
+Keep the release name `ilert-kube-agent`: the chart mounts its config by release name. The chart's values and
+their defaults are in the [chart repository](https://github.com/iLert/charts/tree/master/charts/ilert-kube-agent);
+note that the chart disables pod alarms and resource alarms by default (see the [example](#example)).
 
-**Multiple API Keys:** To use multiple API keys, separate them with commas:
-```sh
-helm upgrade --install --namespace kube-systems \
-    ilert-kube-agent ilert/ilert-kube-agent \
-    --set config.settings.apiKey="key1,key2,key3" \
-    --set inClusterRoutesEnabled=true \
-    --set config.settings.httpAuthorizationKey="<HTTP AUTHORIZATION HERE>"
-```
+To enable the HTTP API for ilert's AI agent, add `--set inClusterRoutesEnabled=true` and
+`--set config.settings.httpAuthorizationKey="<key>"`. Without a key, the chart generates a random 64-character
+one on every install or upgrade.
 
-### Terraform Deployment (recommended)
-
-- Define module:
+### Terraform
 
 ```hcl
 module "ilert-kube-agent" {
   source  = "iLert/ilert-kube-agent/kubernetes"
-  replicas = 2
-  api_key = "<YOUR KEY HERE>"
-  http_authorization_key = "<HTTP AUTHORIZATION HERE>"
+  version = "1.0.0"
+
+  api_key = "<your integration key>"
+  image   = "ilert/ilert-kube-agent:v2.8.0"
+
+  # Optional: enables the HTTP API for ilert's AI agent.
+  # http_authorization_key = "<key>"
 }
 ```
-
-**Multiple API Keys:** To use multiple API keys, separate them with commas:
-```hcl
-module "ilert-kube-agent" {
-  source  = "iLert/ilert-kube-agent/kubernetes"
-  replicas = 2
-  api_key = "key1,key2,key3"
-  http_authorization_key = "<HTTP AUTHORIZATION HERE>"
-}
-```
-
-- Apply changes
 
 ```sh
 terraform init
 terraform apply
 ```
 
-**Note:** In-cluster HTTP routes are only functional when the `http_authorization_key` is set.
+The module's inputs are documented in its
+[repository](https://github.com/iLert/terraform-kubernetes-ilert-kube-agent).
 
+### Plain manifests
 
-### Lambda Deployment
+The manifests in [`deployment/standard`](deployment/standard) install the agent into `kube-system` with two
+replicas.
 
-Follow [this guide](deployment/lambda/README.md) please.
+1. Store the integration key in a Secret:
 
-### Raw YAML Deployment
+   ```sh
+   kubectl create secret generic ilert-kube-agent --namespace kube-system \
+     --from-literal=api-key="<your integration key>"
+   ```
 
-To deploy this project, you can simply run `kubectl apply -f deployment/standard` and a
-Kubernetes service and deployment will be created.
+2. In `deployment/standard/30-deployment.yaml`, pin the image (`image: "ilert/ilert-kube-agent:v2.8.0"`) and
+   read `ILERT_API_KEY` from the Secret:
 
-## Getting help
+   ```yaml
+   - name: ILERT_API_KEY
+     valueFrom:
+       secretKeyRef:
+         name: ilert-kube-agent
+         key: api-key
+   ```
 
-We are happy to respond to [GitHub issues][issues] as well.
+3. Apply the manifests and check that the pods become ready:
 
-[issues]: https://github.com/iLert/ilert-kube-agent/issues/new
+   ```sh
+   kubectl apply -f deployment/standard
+   kubectl --namespace kube-system get pods -l app=ilert-kube-agent
+   ```
 
-<br>
+## Configuration
 
-#### License
+The agent reads its configuration from, highest priority first:
 
-<sup>
-Licensed under <a href="LICENSE">Apache License, Version
-2.0</a>
-</sup>
+1. the environment variables `ILERT_API_KEY`, `HTTP_AUTHORIZATION_KEY`, `NAMESPACE` and `LOG_LEVEL`,
+2. command-line flags, `--<key>` (for example `--settings.checkInterval=30s`),
+3. environment variables `ILERT_<KEY>`: the key in upper case with dots replaced by underscores (for example
+   `ILERT_SETTINGS_CHECKINTERVAL=30s`, `ILERT_ALARMS_PODS_RESTARTS_THRESHOLD=5`),
+4. a YAML config file passed with `--config=<path>`; [`config.yaml`](config.yaml) is an annotated example,
+5. the defaults below.
 
-<br>
+Keys marked "config file only" have no flag and no `ILERT_<KEY>` variable. Priorities are `HIGH` or `LOW`.
 
-<sub>
-Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in ilert-kube-agent by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any additional terms or conditions.
-</sub>
+| Key | Default | Description |
+| --- | --- | --- |
+| `settings.apiKey` | none, required | Integration key of the ilert Kubernetes alert source. Separate several keys with commas to send every event to each alert source. Also `ILERT_API_KEY`. |
+| `settings.httpAuthorizationKey` | empty | Bearer token for the HTTP API. While empty, the API answers every request with 403. Also `HTTP_AUTHORIZATION_KEY`. |
+| `settings.kubeconfig` | empty | Path to a kubeconfig. Only needed outside the cluster; inside, the pod's service account is used. |
+| `settings.master` | empty | Address of the Kubernetes API server. Overrides the kubeconfig. Only needed outside the cluster. |
+| `settings.insecure` | `false` | Skip TLS certificate verification of the API server. |
+| `settings.namespace` | `kube-system` | Namespace of the leader election lease. Also `NAMESPACE`; the manifests set it to the pod's namespace. |
+| `settings.electionID` | `ilert-kube-agent` | Name of the leader election lease. The RBAC rules in `deployment/standard` only allow this name. |
+| `settings.port` | `9092` | Port of the HTTP server (health check, metrics, API). |
+| `settings.checkInterval` | `15s` | How often pod and node CPU and memory usage is checked (Go duration). |
+| `settings.log.level` | `info` | `debug`, `info`, `warn`, `error` or `fatal`. Also `LOG_LEVEL`. |
+| `settings.log.json` | `false` | Write JSON logs instead of plain text. |
+| `alarms.cluster.enabled` | `true` | Alert when the API server cannot be reached or its `/healthz` is not ok. Only checked in `--run-once` mode. |
+| `alarms.cluster.priority` | `HIGH` | Not used: cluster alerts are always sent with priority `HIGH`. |
+| `alarms.pods.enabled` | `true` | Enable all pod alarms. |
+| `alarms.pods.sendResolveEvents` | `false` | Config file only. Send a resolve event when a pod is back under its CPU and memory thresholds. |
+| `alarms.pods.terminate.enabled` | `true` | Alert when a container terminated with `Terminated`, `OOMKilled`, `Error`, `ContainerCannotRun`, `DeadlineExceeded` or `Evicted`. |
+| `alarms.pods.terminate.priority` | `HIGH` | Priority of pod terminate alerts. |
+| `alarms.pods.terminate.excludedReasons` | empty | Config file only. Termination reasons from the list above that do not alert, for example `["Evicted"]`. |
+| `alarms.pods.waiting.enabled` | `true` | Alert when a container is waiting with `CrashLoopBackOff`, `ErrImagePull`, `ImagePullBackOff`, `CreateContainerConfigError`, `InvalidImageName` or `CreateContainerError`. |
+| `alarms.pods.waiting.priority` | `LOW` | Priority of pod waiting alerts. |
+| `alarms.pods.restarts.enabled` | `true` | Alert when a container's restart count reaches the threshold. |
+| `alarms.pods.restarts.priority` | `LOW` | Priority of pod restart alerts. |
+| `alarms.pods.restarts.threshold` | `10` | Restart count that alerts (1 to 1000000). |
+| `alarms.pods.resources.enabled` | `true` | Enable pod CPU and memory alarms (needs metrics-server). |
+| `alarms.pods.resources.cpu.enabled` | `true` | Alert when a container's CPU usage reaches the threshold of its CPU limit. Containers without a limit are skipped. |
+| `alarms.pods.resources.cpu.priority` | `LOW` | Priority of pod CPU alerts. |
+| `alarms.pods.resources.cpu.threshold` | `90` | Percentage of the CPU limit (1 to 100). |
+| `alarms.pods.resources.memory.enabled` | `true` | Alert when a container's memory usage reaches the threshold of its memory limit. Containers without a limit are skipped. |
+| `alarms.pods.resources.memory.priority` | `LOW` | Priority of pod memory alerts. |
+| `alarms.pods.resources.memory.threshold` | `90` | Percentage of the memory limit (1 to 100). |
+| `alarms.nodes.enabled` | `true` | Enable all node alarms. |
+| `alarms.nodes.sendResolveEvents` | `false` | Config file only. Send a resolve event when a node is back under its CPU and memory thresholds. |
+| `alarms.nodes.terminate.enabled` | `true` | Alert when a node's status phase is `Terminated`. |
+| `alarms.nodes.terminate.priority` | `HIGH` | Priority of node terminate alerts. |
+| `alarms.nodes.resources.enabled` | `true` | Enable node CPU and memory alarms (needs metrics-server). |
+| `alarms.nodes.resources.cpu.enabled` | `true` | Alert when a node's CPU usage reaches the threshold of its capacity. |
+| `alarms.nodes.resources.cpu.priority` | `LOW` | Priority of node CPU alerts. |
+| `alarms.nodes.resources.cpu.threshold` | `90` | Percentage of the node's CPU capacity (1 to 100). |
+| `alarms.nodes.resources.memory.enabled` | `true` | Alert when a node's memory usage reaches the threshold of its capacity. |
+| `alarms.nodes.resources.memory.priority` | `LOW` | Priority of node memory alerts. |
+| `alarms.nodes.resources.memory.threshold` | `90` | Percentage of the node's memory capacity (1 to 100). |
+| `links.pods` | empty | Config file only. Links added to pod alerts: a list of `name` and `href`. `href` is a [mustache](https://mustache.github.io/) template with `{{pod_name}}` and `{{pod_namespace}}`. |
+| `links.nodes` | empty | Config file only. Links added to node alerts, as above, with `{{node_name}}`. |
+
+Other environment variables:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `ILERT_LINKS_PODS_<NAME>`, `ILERT_LINKS_NODES_<NAME>` | none | Add a pod or node link. The value is the `href` template; the link text is `<NAME>` with underscores as spaces, in title case (`ILERT_LINKS_PODS_POD_LOGS` becomes "Pod Logs"). Added to the links from the config file. |
+| `KUBECONFIG` | none | Base64-encoded kubeconfig content (not a path). The agent writes it to `/tmp/kubeconfig` and uses it instead of `settings.kubeconfig`. |
+| `REDIS_ENABLED` | none | `true` keeps the alert rate-limit counters in Redis instead of in memory. |
+| `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` | `localhost`, `6379`, empty | Redis connection, used when `REDIS_ENABLED=true`. |
+| `MEMORY_LIMIT_MB` | from the cgroup | Memory limit the agent's self-monitoring uses to decide when to force garbage collection. |
+
+Other flags: `--config=<path>`, `--run-once` (check the cluster, all pods and all nodes once, then exit; no leader
+election and no HTTP server), `--version`, `--help`.
+
+Each pod or node alert uses the pod (`<namespace>/<name>`) or node name as its alert key. The agent sends at most
+one alert event per alert key and API key per minute, and at most one resolve event per 30 minutes.
+
+### HTTP endpoints
+
+The agent listens on `settings.port` (default `9092`):
+
+- `GET /api/health` returns `{"ok":true}`; the manifests use it for liveness and readiness probes.
+- `GET /metrics` serves Prometheus metrics.
+- `GET /api/pods`, `GET /api/pods/{name}`, `GET /api/pods/{name}/logs`, `DELETE /api/pods/{name}`,
+  `PATCH /api/workloads/{pod name}` and `PATCH /api/workloads/{pod name}/rollback` form the API for ilert's AI
+  agent. They require `Authorization: Bearer <settings.httpAuthorizationKey>`.
+
+## Example
+
+Helm values that enable all pod and node alarms, skip evicted pods and add a log link to pod alerts:
+
+```yaml
+# values.yaml
+image:
+  tag: v2.8.0
+
+config:
+  settings:
+    apiKey: "<your integration key>"
+  alarms:
+    pods:
+      enabled: true
+      terminate:
+        excludedReasons: ["Evicted"]
+      resources:
+        enabled: true
+        cpu:
+          enabled: true
+        memory:
+          enabled: true
+    nodes:
+      resources:
+        enabled: true
+        cpu:
+          enabled: true
+        memory:
+          enabled: true
+  links:
+    pods:
+      - name: Logs
+        href: "https://grafana.example.com/explore?namespace={{pod_namespace}}&pod={{pod_name}}"
+```
+
+```sh
+helm upgrade --install ilert-kube-agent ilert/ilert-kube-agent --namespace kube-system -f values.yaml
+```
+
+The same settings work without Helm as a config file: put the contents of the `config` block (`settings`,
+`alarms`, `links`) in a file and start the agent with `--config=<file>`.
+
+## Versioning
+
+Releases follow [semantic versioning](https://semver.org/). Each release is a `vMAJOR.MINOR.PATCH` git tag with
+release notes on the [releases page](https://github.com/iLert/ilert-kube-agent/releases). Images are on
+[Docker Hub](https://hub.docker.com/r/ilert/ilert-kube-agent) as `ilert/ilert-kube-agent`, tagged with the
+release tag (for example `v2.8.0`), the full commit SHA, and `latest` for the newest release that is not a
+pre-release.
+
+Pin a release tag rather than `latest`, or pin the digest as well:
+`ilert/ilert-kube-agent:v2.8.0@sha256:<digest>`. Images from v2.8.0 on carry SLSA provenance and an SBOM; view
+them with `docker buildx imagetools inspect ilert/ilert-kube-agent:v2.8.0 --format '{{ json .Provenance }}'`
+(or `.SBOM`).
+
+## Support
+
+- Bugs and feature requests: [GitHub issues](https://github.com/iLert/ilert-kube-agent/issues).
+- ilert customers: [support@ilert.com](mailto:support@ilert.com), see
+  [contact](https://docs.ilert.com/knowledge-base/contact).
+- Security vulnerabilities: see [SECURITY.md](SECURITY.md); please do not open a public issue.
+
+## License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).
