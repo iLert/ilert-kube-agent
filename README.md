@@ -10,7 +10,7 @@
 <h1 align="center">ilert Kubernetes agent</h1>
 
 <p align="center">
-  Alerts from your Kubernetes clusters in ilert: crashing and failing pods, restart loops, resource limits and node problems.
+  Alerts from your Kubernetes clusters in ilert: crashing and failing pods, restart loops, and pods and nodes running out of CPU or memory.
 </p>
 
 <p align="center">
@@ -45,11 +45,11 @@ flowchart LR
 
 - **Pod failures**: containers that terminate with `OOMKilled`, `Error`, `Evicted` and similar reasons, or wait in `CrashLoopBackOff`, `ImagePullBackOff` and similar states.
 - **Restart loops**: containers whose restart count reaches a threshold.
-- **Resource pressure**: pods and nodes using more than a set share of their CPU or memory limit or capacity (with [metrics-server](https://github.com/kubernetes-sigs/metrics-server)).
+- **Resource pressure**: pods and nodes using more than a set share of their CPU or memory limit or capacity (with [metrics-server](https://github.com/kubernetes-sigs/metrics-server)). Node conditions such as `NotReady` are not checked.
 - **Context in every alert**: pod details, labels, the last lines of the container log, and links you configure, for example to your dashboards.
-- **Noise control**: one alert per pod or node, rate-limited events, and optional resolve events when usage drops below the threshold.
+- **Noise control**: one alert per pod or node, rate-limited events, and optional resolve events for pods and nodes below their CPU and memory thresholds.
 - **High availability**: run several replicas; leader election keeps one active.
-- **Optional HTTP API** for ilert's AI agent to read pods and logs, delete pods, change workload resources and roll workloads back, protected by a bearer token.
+- **Optional HTTP API** for ilert's AI agent to read pods and logs, delete pods, change workload resources and roll workloads back, protected by a bearer token. Off by default; see [Securing the HTTP API](#securing-the-http-api).
 
 A pod alert in ilert looks like this:
 
@@ -68,7 +68,7 @@ Finished at: 2026-11-30 13:26:27 +0000 UTC
 
 - [Requirements](#requirements)
 - [Install](#install): [Helm](#helm), [Terraform](#terraform), [plain manifests](#plain-manifests)
-- [Configuration](#configuration) and [HTTP endpoints](#http-endpoints)
+- [Configuration](#configuration), [HTTP endpoints](#http-endpoints) and [Securing the HTTP API](#securing-the-http-api)
 - [Example](#example)
 - [Versioning](#versioning)
 - [Contributing](#contributing)
@@ -105,17 +105,25 @@ helm upgrade --install ilert-kube-agent ilert/ilert-kube-agent \
   --set config.settings.apiKey="<your integration key>"
 ```
 
-Keep the release name `ilert-kube-agent`: the chart mounts its config by release name. The chart's values and
-their defaults are in the [chart repository](https://github.com/iLert/charts/tree/master/charts/ilert-kube-agent);
-note that the chart disables pod alarms and resource alarms by default (see the [example](#example)).
+Keep the release name `ilert-kube-agent`: the chart mounts its config by release name. The values of the
+published chart, version 2.0.1, are in the
+[chart repository](https://github.com/iLert/charts/tree/ilert-kube-agent-2.0.1/charts/ilert-kube-agent). With
+them all pod and node alarms are on and resources are checked every 30 seconds; set alarms in your values to
+change that (see the [example](#example)). The chart stores the integration key in plain text in the
+Deployment and in a ConfigMap.
 
 To enable the HTTP API for ilert's AI agent, add `--set inClusterRoutesEnabled=true` and
-`--set config.settings.httpAuthorizationKey="<key>"`. Without a key, the chart generates a random 64-character
-one on every install or upgrade.
+`--set config.settings.httpAuthorizationKey="<key>"`. Always set the key: without one the chart generates a new
+random key on every install and upgrade, which breaks the connection you configured in ilert.
 
 ### Terraform
 
 ```hcl
+provider "kubernetes" {
+  config_path    = "~/.kube/config"
+  config_context = "<your cluster context>"
+}
+
 module "ilert-kube-agent" {
   source  = "iLert/ilert-kube-agent/kubernetes"
   version = "1.0.0"
@@ -134,12 +142,14 @@ terraform apply
 ```
 
 The module's inputs are documented in its
-[repository](https://github.com/iLert/terraform-kubernetes-ilert-kube-agent).
+[repository](https://github.com/iLert/terraform-kubernetes-ilert-kube-agent). It passes both keys to the agent as
+command-line arguments, which are visible in the Deployment.
 
 ### Plain manifests
 
 The manifests in [`deployment/standard`](deployment/standard) install the agent into `kube-system` with two
-replicas.
+replicas of `ilert/ilert-kube-agent:v2.8.0`, running as a non-root user with a read-only root file system. The
+agent can read pods, logs, nodes, their metrics and replica sets, and write only its leader election lease.
 
 1. Store the integration key in a Secret:
 
@@ -148,23 +158,15 @@ replicas.
      --from-literal=api-key="<your integration key>"
    ```
 
-2. In `deployment/standard/30-deployment.yaml`, pin the image (`image: "ilert/ilert-kube-agent:v2.8.0"`) and
-   read `ILERT_API_KEY` from the Secret:
-
-   ```yaml
-   - name: ILERT_API_KEY
-     valueFrom:
-       secretKeyRef:
-         name: ilert-kube-agent
-         key: api-key
-   ```
-
-3. Apply the manifests and check that the pods become ready:
+2. Apply the manifests and check that the pods become ready:
 
    ```sh
    kubectl apply -f deployment/standard
    kubectl --namespace kube-system get pods -l app=ilert-kube-agent
    ```
+
+To upgrade, change the image tag in `30-deployment.yaml` and apply again. To enable the HTTP API, see
+[Securing the HTTP API](#securing-the-http-api).
 
 ## Configuration
 
@@ -177,7 +179,8 @@ The agent reads its configuration from, highest priority first:
 4. a YAML config file passed with `--config=<path>`; [`config.yaml`](config.yaml) is an annotated example,
 5. the defaults below.
 
-Keys marked "config file only" have no flag and no `ILERT_<KEY>` variable. Priorities are `HIGH` or `LOW`.
+Keys marked "config file only" have no flag, and an `ILERT_<KEY>` variable only overrides them when the config
+file sets them. Priorities are `HIGH` or `LOW`.
 
 | Key | Default | Description |
 | --- | --- | --- |
@@ -195,7 +198,7 @@ Keys marked "config file only" have no flag and no `ILERT_<KEY>` variable. Prior
 | `alarms.cluster.enabled` | `true` | Alert when the API server cannot be reached or its `/healthz` is not ok. Only checked in `--run-once` mode. |
 | `alarms.cluster.priority` | `HIGH` | Not used: cluster alerts are always sent with priority `HIGH`. |
 | `alarms.pods.enabled` | `true` | Enable all pod alarms. |
-| `alarms.pods.sendResolveEvents` | `false` | Config file only. Send a resolve event when a pod is back under its CPU and memory thresholds. |
+| `alarms.pods.sendResolveEvents` | `false` | Config file only. On every check, send a resolve event for each pod whose containers are all below their CPU and memory thresholds, whether or not the pod had an alert (at most one per pod every 30 minutes). A pod has one alert key, so this also resolves its open terminate, waiting and restart alerts. |
 | `alarms.pods.terminate.enabled` | `true` | Alert when a container terminated with `Terminated`, `OOMKilled`, `Error`, `ContainerCannotRun`, `DeadlineExceeded` or `Evicted`. |
 | `alarms.pods.terminate.priority` | `HIGH` | Priority of pod terminate alerts. |
 | `alarms.pods.terminate.excludedReasons` | empty | Config file only. Termination reasons from the list above that do not alert, for example `["Evicted"]`. |
@@ -212,8 +215,8 @@ Keys marked "config file only" have no flag and no `ILERT_<KEY>` variable. Prior
 | `alarms.pods.resources.memory.priority` | `LOW` | Priority of pod memory alerts. |
 | `alarms.pods.resources.memory.threshold` | `90` | Percentage of the memory limit (1 to 100). |
 | `alarms.nodes.enabled` | `true` | Enable all node alarms. |
-| `alarms.nodes.sendResolveEvents` | `false` | Config file only. Send a resolve event when a node is back under its CPU and memory thresholds. |
-| `alarms.nodes.terminate.enabled` | `true` | Alert when a node's status phase is `Terminated`. |
+| `alarms.nodes.sendResolveEvents` | `false` | Config file only. On every check, send a resolve event for each node below its CPU and memory thresholds, whether or not the node had an alert (at most one per node every 30 minutes). |
+| `alarms.nodes.terminate.enabled` | `true` | Alert when a node's `status.phase` is `Terminated`. Kubernetes no longer sets this field, so this alarm does not fire on current clusters. |
 | `alarms.nodes.terminate.priority` | `HIGH` | Priority of node terminate alerts. |
 | `alarms.nodes.resources.enabled` | `true` | Enable node CPU and memory alarms (needs metrics-server). |
 | `alarms.nodes.resources.cpu.enabled` | `true` | Alert when a node's CPU usage reaches the threshold of its capacity. |
@@ -236,20 +239,85 @@ Other environment variables:
 | `MEMORY_LIMIT_MB` | from the cgroup | Memory limit the agent's self-monitoring uses to decide when to force garbage collection. |
 
 Other flags: `--config=<path>`, `--run-once` (check the cluster, all pods and all nodes once, then exit; no leader
-election and no HTTP server), `--version`, `--help`.
+election and no HTTP server; the exit status is 1 when the cluster check fails or an alert event could not be
+delivered), `--version`, `--help`.
 
 Each pod or node alert uses the pod (`<namespace>/<name>`) or node name as its alert key. The agent sends at most
 one alert event per alert key and API key per minute, and at most one resolve event per 30 minutes.
 
 ### HTTP endpoints
 
-The agent listens on `settings.port` (default `9092`):
+The agent listens on `settings.port` (default `9092`), over plain HTTP:
 
-- `GET /api/health` returns `{"ok":true}`; the manifests use it for liveness and readiness probes.
-- `GET /metrics` serves Prometheus metrics.
-- `GET /api/pods`, `GET /api/pods/{name}`, `GET /api/pods/{name}/logs`, `DELETE /api/pods/{name}`,
-  `PATCH /api/workloads/{pod name}` and `PATCH /api/workloads/{pod name}/rollback` form the API for ilert's AI
-  agent. They require `Authorization: Bearer <settings.httpAuthorizationKey>`.
+- `GET /api/health` returns `{"ok":true}`; the manifests use it for the startup, liveness and readiness probes.
+- `GET /metrics` serves Prometheus metrics, including `ilert_alerts_created_count`, the number of alert events
+  delivered to ilert.
+
+The other endpoints form the HTTP API for ilert's AI agent. They need
+`Authorization: Bearer <settings.httpAuthorizationKey>`: they answer `403` while no key is configured, `401`
+without the header and `403` with a wrong key. `{name}` is a pod name, and `namespace` is required except for listing
+pods (`400` without it).
+
+| Endpoint | Query parameters | Response |
+| --- | --- | --- |
+| `GET /api/pods` | `namespace` (optional; all namespaces without it) | Name, namespace, phase and container states of each pod. |
+| `GET /api/pods/{name}` | `namespace` | The pod object. |
+| `GET /api/pods/{name}/logs` | `namespace`, `limit` (lines, 10 to 500, default 100), `previous=true` (the previous container) | The last log lines, as text. |
+| `DELETE /api/pods/{name}` | `namespace`, `gracePeriodSeconds`, `propagationPolicy` (`Orphan`, `Background` or `Foreground`) | `{}` |
+| `PATCH /api/workloads/{name}` | `namespace`, `waitTimeout` (seconds to wait for a new pod, 0 to 10, default 4) | `{"newPodName": ...}`, `null` if no new pod started in time. |
+| `PATCH /api/workloads/{name}/rollback` | `namespace`, `waitTimeout` | `{"newPodName": ...}`, as above. |
+
+`PATCH /api/workloads/{name}` changes the deployment, stateful set or daemon set that owns the pod. Its JSON body
+sets at least one of `cpuLimit`, `memoryLimit`, `cpuRequest` and `memoryRequest` (Kubernetes quantities such as
+`"500m"` or `"512Mi"`, applied to every container) and `replicas` (not for daemon sets). Request bodies are
+limited to 128 bytes (`413` above). The rollback endpoint returns the workload to its previous revision, as
+`kubectl rollout undo` does. Invalid parameters or bodies are a `400`, a missing pod is a `404`, and other
+failures are a `500`.
+
+### Securing the HTTP API
+
+The HTTP API is off until `settings.httpAuthorizationKey` is set. Anyone with the key can, in every namespace,
+read pod specs (including environment variable values) and container logs, delete pods, change the resources and
+replica count of deployments, stateful sets and daemon sets, and roll them back. Treat the key like cluster
+credentials, and only enable the API if you use ilert's AI agent.
+
+- **Key**: generate a long random key, for example with `openssl rand -hex 32`, and keep it in a Secret. With
+  the plain manifests, add it to the Secret as `http-authorization-key`, uncomment `HTTP_AUTHORIZATION_KEY` in
+  `30-deployment.yaml`, and apply the extra permissions the API needs with
+  `kubectl apply -f deployment/standard/http-api`.
+- **TLS and exposure**: ilert's AI agent connects to an HTTPS URL that you register in ilert. The agent itself
+  serves plain HTTP, so expose it only through an ingress or load balancer that terminates TLS, and route only
+  `/api/` paths so that `/metrics` stays internal.
+- **Restricting sources**: limit client IP addresses at the ingress if you can (ilert support can tell you
+  whether fixed source addresses are available), and allow traffic to the agent's port only from the ingress
+  controller, and from Prometheus if it scrapes the agent, with a NetworkPolicy such as:
+
+  ```yaml
+  apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata:
+    name: ilert-kube-agent
+    namespace: kube-system
+  spec:
+    podSelector:
+      matchLabels:
+        app: ilert-kube-agent
+    policyTypes: [Ingress]
+    ingress:
+      - from:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: ingress-nginx # your ingress controller's namespace
+        ports:
+          - port: 9092
+  ```
+
+- **Rotation**: put the new key in the Secret, restart the agent (`kubectl --namespace kube-system rollout
+  restart deployment ilert-kube-agent`), which reads the key at startup, and update the key in ilert.
+
+The Helm chart 2.0.1 and the Terraform module 1.0.0 do not grant every permission the API uses. With the chart,
+changing daemon sets and rolling back stateful sets and daemon sets fail; with the module, changing and rolling
+back any workload fails.
 
 ## Example
 

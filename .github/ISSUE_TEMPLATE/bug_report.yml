@@ -59,7 +59,7 @@ body:
     id: logs
     attributes:
       label: "Agent logs"
-      description: "Output of `kubectl logs deployment/ilert-kube-agent -n <namespace>`."
+      description: "Logs of the replica that holds the leader lease, which sends the alerts: `kubectl -n <namespace> logs $(kubectl -n <namespace> get lease ilert-kube-agent -o jsonpath='{.spec.holderIdentity}')`."
       render: shell
     validations:
       required: false

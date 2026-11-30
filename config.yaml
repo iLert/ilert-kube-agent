@@ -23,7 +23,7 @@ settings:
   ## The metrics server port
   port: 9092
 
-  ## The evaluation check interval e.g. resources check
+  ## The evaluation check interval e.g. resources check (default 15s)
   checkInterval: 30s
 
   log:
@@ -40,10 +40,11 @@ alarms:
     priority: HIGH
 
   pods:
-    ## Enables all pod alarms
+    ## Enables all pod alarms (default true; this example turns them off)
     enabled: false
 
-    ## Send a resolve event when a pod is back under its CPU/memory thresholds
+    ## Send a resolve event on every check for each pod below its CPU/memory thresholds, whether or not it had an
+    ## alert (at most one per pod every 30 minutes). This also resolves the pod's terminate, waiting and restart alerts.
     # sendResolveEvents: false
 
     terminate:
@@ -92,11 +93,13 @@ alarms:
     ## Enables all node alarms
     enabled: true
 
-    ## Send a resolve event when a node is back under its CPU/memory thresholds
+    ## Send a resolve event on every check for each node below its CPU/memory thresholds, whether or not it had an
+    ## alert (at most one per node every 30 minutes).
     # sendResolveEvents: false
 
     terminate:
-      ## Enables terminate node alarms
+      ## Enables terminate node alarms. They check the node's status.phase, which current Kubernetes versions
+      ## never set, so they do not fire.
       enabled: true
       ## The node terminate alarm alert priority
       priority: HIGH
