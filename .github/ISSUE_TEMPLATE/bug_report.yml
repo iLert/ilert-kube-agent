@@ -1,0 +1,74 @@
+name: Bug report
+description: "Report something in the ilert Kubernetes agent that does not work as documented."
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem.
+
+        Please remove API keys, integration keys, tokens and passwords from everything you paste here. To report a security vulnerability, follow the [security policy](https://github.com/iLert/ilert-kube-agent/security/policy) instead of opening an issue.
+  - type: input
+    id: version
+    attributes:
+      label: "Agent version"
+      description: "The image tag you run, for example `v2.8.0`."
+      placeholder: "v2.8.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: "How did you install the agent?"
+      options:
+        - "Helm chart"
+        - "Terraform module"
+        - "Manifests from deployment/standard"
+        - "Other"
+    validations:
+      required: true
+  - type: input
+    id: kubernetes
+    attributes:
+      label: "Kubernetes version and distribution"
+      placeholder: "1.35 on EKS"
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, and what went wrong.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: "Steps to reproduce"
+      description: "Configuration (with secrets removed) and the steps that trigger the problem."
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: "Agent logs"
+      description: "Output of `kubectl logs deployment/ilert-kube-agent -n <namespace>`."
+      render: shell
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you submit
+      options:
+        - label: I searched the [existing issues](https://github.com/iLert/ilert-kube-agent/issues?q=is%3Aissue) and this is not a duplicate.
+          required: true
+        - label: I removed keys, tokens and other secrets from this report.
+          required: true
