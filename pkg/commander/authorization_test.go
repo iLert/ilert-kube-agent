@@ -25,7 +25,14 @@ func TestAuthorizedHandler(t *testing.T) {
 		{"missing header", "secret", "", http.StatusUnauthorized, false},
 		{"wrong key", "secret", "Bearer wrong", http.StatusForbidden, false},
 		{"key without Bearer scheme", "secret", "secret", http.StatusForbidden, false},
+		{"other scheme", "secret", "Basic secret", http.StatusForbidden, false},
+		{"key as prefix of the token", "secret", "Bearer secret2", http.StatusForbidden, false},
+		{"prefix of the key", "secret", "Bearer secre", http.StatusForbidden, false},
 		{"correct key", "secret", "Bearer secret", http.StatusOK, true},
+		{"lower-case scheme", "secret", "bearer secret", http.StatusOK, true},
+		{"upper-case scheme", "secret", "BEARER secret", http.StatusOK, true},
+		{"configured key with trailing newline", "secret\n", "Bearer secret", http.StatusOK, true},
+		{"configured key of only whitespace", " \n", "Bearer ", http.StatusForbidden, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

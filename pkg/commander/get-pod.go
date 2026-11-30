@@ -17,9 +17,9 @@ func GetPodHandler(ctx *gin.Context, cfg *config.Config) {
 		ctx.PureJSON(http.StatusBadRequest, gin.H{"message": "Pod name is required"})
 		return
 	}
-	namespace := ctx.Query("namespace")
-	if namespace == "" {
-		namespace = metav1.NamespaceAll
+	namespace, ok := requireNamespace(ctx)
+	if !ok {
+		return
 	}
 	pod, err := cfg.KubeClient.CoreV1().Pods(namespace).Get(context.TODO(), podName, metav1.GetOptions{})
 	if err != nil {

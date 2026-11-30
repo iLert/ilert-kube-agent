@@ -24,7 +24,7 @@ func SetUpMcpRoutes(router *gin.Engine, cfg *config.Config) {
 
 func AuthorizedHandler(cfg *config.Config, handler func(*gin.Context, *config.Config)) func(*gin.Context) {
 	return func(ctx *gin.Context) {
-		if cfg.Settings.HttpAuthorizationKey == "" {
+		if authorizationKey(cfg) == "" {
 			log.Warn().Msg("HTTP_AUTHORIZATION_KEY is not set")
 			ctx.PureJSON(http.StatusForbidden, gin.H{"message": "HTTP_AUTHORIZATION_KEY is not set"})
 			return
@@ -35,4 +35,17 @@ func AuthorizedHandler(cfg *config.Config, handler func(*gin.Context, *config.Co
 		}
 		handler(ctx, cfg)
 	}
+}
+
+// requireNamespace returns the namespace query parameter. Without one it answers
+// 400 and returns false: pods and workloads are looked up by name, which is
+// only unique within a namespace.
+func requireNamespace(ctx *gin.Context) (string, bool) {
+	namespace := ctx.Query("namespace")
+	if namespace == "" {
+		log.Warn().Msg("Namespace is required")
+		ctx.PureJSON(http.StatusBadRequest, gin.H{"message": "Query parameter namespace is required"})
+		return "", false
+	}
+	return namespace, true
 }
