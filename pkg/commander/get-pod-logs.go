@@ -25,10 +25,7 @@ func GetPodLogsHandler(ctx *gin.Context, cfg *config.Config) {
 	if namespace == "" {
 		namespace = metav1.NamespaceAll
 	}
-	previous := false
-	if ctx.Query("previous") == "true" {
-		previous = true
-	}
+	previous := ctx.Query("previous") == "true"
 	limit := int64(100)
 	limitStr := ctx.Query("limit")
 	newLimit, err := strconv.ParseInt(limitStr, 10, 64)
@@ -53,7 +50,7 @@ func GetPodLogsHandler(ctx *gin.Context, cfg *config.Config) {
 		ctx.String(http.StatusInternalServerError, "Failed to stream logs")
 		return
 	}
-	defer podLogs.Close()
+	defer func() { _ = podLogs.Close() }()
 
 	buf := new(bytes.Buffer)
 	_, err = io.Copy(buf, podLogs)

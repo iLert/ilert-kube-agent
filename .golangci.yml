@@ -1,0 +1,15 @@
+version: "2"
+
+linters:
+  # errcheck, govet, ineffassign, staticcheck, unused
+  default: standard
+  settings:
+    errcheck:
+      exclude-functions:
+        # CreateEvent logs every failed delivery itself and its callers are
+        # fire-and-forget checks with nothing more to do on error.
+        - github.com/iLert/ilert-kube-agent/pkg/alert.CreateEvent
+
+formatters:
+  enable:
+    - gofmt

@@ -24,13 +24,16 @@ func startNodeInformer(cfg *config.Config) {
 
 	nodeInformer = sharedFactory.Core().V1().Nodes().Informer()
 	nodeInformerStopper = make(chan struct{})
-	nodeInformer.AddEventHandler(cache.ResourceEventHandlerFuncs{
+	_, err := nodeInformer.AddEventHandler(cache.ResourceEventHandlerFuncs{
 		UpdateFunc: func(oldObj interface{}, newObj interface{}) {
 			node := newObj.(*api.Node)
 			log.Debug().Interface("node_name", node.GetName()).Msg("Update Node")
 			analyzeNodeStatus(node, cfg)
 		},
 	})
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to add node event handler")
+	}
 
 	log.Info().Msg("Starting node informer")
 

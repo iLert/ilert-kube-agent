@@ -260,7 +260,7 @@ func readCgroupV2MemoryLimit() uint64 {
 	if err != nil {
 		return 0
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	scanner := bufio.NewScanner(file)
 	if !scanner.Scan() {
@@ -292,7 +292,7 @@ func readCgroupV1MemoryLimit() uint64 {
 			return 0
 		}
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	scanner := bufio.NewScanner(file)
 	if !scanner.Scan() {

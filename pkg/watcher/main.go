@@ -96,7 +96,7 @@ func RunOnce(cfg *config.Config) {
 
 		for _, pod := range pods.Items {
 			analyzePodStatus(&pod, cfg)
-			analyzePodResources(&pod, cfg)
+			_ = analyzePodResources(&pod, cfg) // logs its own errors
 		}
 	}
 	if cfg.Alarms.Nodes.Enabled {
@@ -108,7 +108,7 @@ func RunOnce(cfg *config.Config) {
 		log.Debug().Msg("Running nodes resource check")
 		for _, node := range nodes.Items {
 			analyzeNodeStatus(&node, cfg)
-			analyzeNodeResources(&node, cfg)
+			_ = analyzeNodeResources(&node, cfg) // logs its own errors
 		}
 	}
 
