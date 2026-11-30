@@ -15,4 +15,7 @@ RUN GOOS=$TARGETOS GOARCH=$TARGETARCH make build VERSION=$VERSION
 
 FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 COPY --from=builder /app/bin/ilert-kube-agent /bin/ilert-kube-agent
+# Unprivileged user; the agent writes no files except /tmp/kubeconfig when a
+# base64 KUBECONFIG is set.
+USER 65532:65532
 CMD ["/bin/ilert-kube-agent"]
