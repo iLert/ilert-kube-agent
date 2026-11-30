@@ -41,12 +41,13 @@ func main() {
 	cfg := parseAndValidateFlags()
 	cfg.Print()
 
+	// The alert rate limiter needs the cache, also in run-once mode.
+	cache.Cache.Init()
+
 	if cfg.GetRunOnce() {
 		watcher.RunOnce(cfg)
 		return
 	}
-
-	cache.Cache.Init()
 
 	memoryLimitMB := memory.GetMemoryLimitMB()
 	memory.StartGlobalMonitor(memoryLimitMB)

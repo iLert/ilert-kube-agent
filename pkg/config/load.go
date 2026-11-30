@@ -9,6 +9,13 @@ import (
 	"github.com/iLert/ilert-kube-agent/pkg/utils"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/viper"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/language"
+)
+
+const (
+	podLinkEnvPrefix  = "ILERT_LINKS_PODS_"
+	nodeLinkEnvPrefix = "ILERT_LINKS_NODES_"
 )
 
 var runOnce bool
@@ -51,23 +58,9 @@ func (cfg *Config) Load() {
 		cfg.Links.Nodes = make([]ConfigLinksSetting, 0)
 	}
 
-	for _, e := range os.Environ() {
-		pair := strings.SplitN(e, "=", 2)
-		if strings.HasPrefix(pair[0], "ILERT_LINKS_PODS_") {
-			link := strings.ReplaceAll(pair[0], "ILERT_LINKS_PODS_", "")
-			cfg.Links.Pods = append(cfg.Links.Pods, ConfigLinksSetting{
-				Name: strings.Title(strings.ToLower(strings.ReplaceAll(link, "_", " "))),
-				Href: pair[1],
-			})
-		}
-
-		if strings.HasPrefix(pair[0], "ILERT_LINKS_NODES_") {
-			cfg.Links.Nodes = append(cfg.Links.Nodes, ConfigLinksSetting{
-				Name: strings.Title(strings.ToLower(strings.ReplaceAll(strings.ReplaceAll(pair[0], "ILERT_LINKS_NODES_", ""), "_", " "))),
-				Href: pair[1],
-			})
-		}
-	}
+	podLinks, nodeLinks := linksFromEnv(os.Environ())
+	cfg.Links.Pods = append(cfg.Links.Pods, podLinks...)
+	cfg.Links.Nodes = append(cfg.Links.Nodes, nodeLinks...)
 
 	ilertAPIKeyEnv := utils.GetEnv("ILERT_API_KEY", "")
 	if ilertAPIKeyEnv != "" {
@@ -100,20 +93,34 @@ func (cfg *Config) Load() {
 		}
 
 		kubeConfigPath := "/tmp/kubeconfig"
-		f, err := os.Create(kubeConfigPath)
-		if err != nil {
-			log.Fatal().Err(err).Msg(fmt.Sprintf("Failed to create %s file", kubeConfigPath))
-		}
-
-		_, err = f.Write(kubeConfigBytes)
-		if err != nil {
-			f.Close()
+		if err := os.WriteFile(kubeConfigPath, kubeConfigBytes, 0o600); err != nil {
 			log.Fatal().Err(err).Msg(fmt.Sprintf("Failed to write %s file", kubeConfigPath))
 		}
-
-		f.Close()
 		cfg.Settings.KubeConfig = kubeConfigPath
 	}
 
 	cfg.initializeClients()
+}
+
+// linksFromEnv turns ILERT_LINKS_PODS_<NAME>=<href> and
+// ILERT_LINKS_NODES_<NAME>=<href> entries of environ into links. The link
+// text is <NAME> with underscores as spaces, in title case.
+func linksFromEnv(environ []string) (pods, nodes []ConfigLinksSetting) {
+	title := cases.Title(language.Und)
+	for _, e := range environ {
+		key, href, _ := strings.Cut(e, "=")
+		if name, ok := strings.CutPrefix(key, podLinkEnvPrefix); ok {
+			pods = append(pods, ConfigLinksSetting{
+				Name: title.String(strings.ReplaceAll(name, "_", " ")),
+				Href: href,
+			})
+		}
+		if name, ok := strings.CutPrefix(key, nodeLinkEnvPrefix); ok {
+			nodes = append(nodes, ConfigLinksSetting{
+				Name: title.String(strings.ReplaceAll(name, "_", " ")),
+				Href: href,
+			})
+		}
+	}
+	return pods, nodes
 }

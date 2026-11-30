@@ -24,17 +24,24 @@ func startPodInformer(cfg *config.Config) {
 
 	podInformer = sharedFactory.Core().V1().Pods().Informer()
 	podInformerStopper = make(chan struct{})
-	podInformer.AddEventHandler(cache.ResourceEventHandlerFuncs{
+	_, err := podInformer.AddEventHandler(cache.ResourceEventHandlerFuncs{
 		UpdateFunc: func(oldObj interface{}, newObj interface{}) {
 			pod := newObj.(*api.Pod)
 			log.Debug().Interface("pod", pod.GetName()).Msg("Update Pod")
 			analyzePodStatus(pod, cfg)
 		},
 		DeleteFunc: func(obj interface{}) {
-			pod := obj.(*api.Pod)
+			// obj is a cache.DeletedFinalStateUnknown when the delete was missed.
+			pod, ok := obj.(*api.Pod)
+			if !ok {
+				return
+			}
 			log.Debug().Interface("pod", pod.Name).Msg("Delete Pod")
 		},
 	})
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to add pod event handler")
+	}
 
 	log.Info().Msg("Starting pod informer")
 

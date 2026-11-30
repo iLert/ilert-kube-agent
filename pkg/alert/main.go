@@ -17,6 +17,16 @@ import (
 
 var ilertClient *ilert.Client
 
+// redactKey shortens an integration key for logs to its first characters,
+// enough to tell keys apart without exposing the key itself.
+func redactKey(key string) string {
+	const visible = 6
+	if len(key) <= visible*2 {
+		return "***"
+	}
+	return key[:visible] + "***"
+}
+
 const alertEventRateLimitPerMinute = 1
 const resolveEventRateLimitPer30Minute = 1
 
@@ -39,7 +49,7 @@ func CreateEvent(
 
 	if cfg.Settings.APIKey == "" {
 		log.Error().Msg("Failed to create an alert event. API key is required")
-		return errors.New("Failed to create an alert event. API key is required")
+		return errors.New("failed to create an alert event: API key is required")
 	}
 
 	// Split API keys by comma and trim whitespace
@@ -64,7 +74,7 @@ func CreateEvent(
 
 		currentRate, err := cache.Cache.Events.GetInt64Item(limitKey)
 		if err != nil {
-			log.Debug().Err(err).Str("limit_key", limitKey).Str("api_key", apiKey).Msg("Failed to get current rate for alert key")
+			log.Debug().Err(err).Str("limit_key", limitKey).Str("api_key", redactKey(apiKey)).Msg("Failed to get current rate for alert key")
 			currentRate = 0
 		}
 
@@ -72,14 +82,14 @@ func CreateEvent(
 			log.Debug().
 				Int64("current_rate", currentRate).
 				Str("limit_key", limitKey).
-				Str("api_key", apiKey).
+				Str("api_key", redactKey(apiKey)).
 				Msg("Current rate is greater than the resolve event rate limit, skipping resolve event")
 			continue
 		} else if currentRate >= alertEventRateLimitPerMinute {
 			log.Debug().
 				Int64("current_rate", currentRate).
 				Str("limit_key", limitKey).
-				Str("api_key", apiKey).
+				Str("api_key", redactKey(apiKey)).
 				Msg("Current rate is greater than the alert event rate limit, skipping alert event")
 			continue
 		}
@@ -97,7 +107,7 @@ func CreateEvent(
 			CustomDetails: customDetails,
 		}
 
-		log.Debug().Interface("event", event).Str("api_key", apiKey).Msg("Creating alert event")
+		log.Debug().Interface("event", event).Str("api_key", redactKey(apiKey)).Msg("Creating alert event")
 
 		_, err = ilertClient.CreateEvent(&ilert.CreateEventInput{
 			Event: event,
@@ -105,17 +115,24 @@ func CreateEvent(
 		})
 
 		if err != nil {
-			log.Error().Err(err).Str("api_key", apiKey).Msg("Failed to create alert event")
+			log.Error().Err(err).Str("api_key", redactKey(apiKey)).Msg("Failed to create alert event")
 			lastError = err
 			continue
 		}
 
 		// Update rate limiting per API key
-		if eventType == ilert.EventTypes.Alert {
-			cache.Cache.Events.IncrementItemBy(limitKey, 1, time.Minute*1)
-			cache.Cache.Events.SetInt64Item(resolveLimitKey, 0, time.Minute*30)
-		} else if eventType == ilert.EventTypes.Resolve {
-			cache.Cache.Events.IncrementItemBy(limitKey, 1, time.Minute*30)
+		var cacheErr error
+		switch eventType {
+		case ilert.EventTypes.Alert:
+			cacheErr = errors.Join(
+				cache.Cache.Events.IncrementItemBy(limitKey, 1, time.Minute*1),
+				cache.Cache.Events.SetInt64Item(resolveLimitKey, 0, time.Minute*30),
+			)
+		case ilert.EventTypes.Resolve:
+			cacheErr = cache.Cache.Events.IncrementItemBy(limitKey, 1, time.Minute*30)
+		}
+		if cacheErr != nil {
+			log.Warn().Err(cacheErr).Str("alert_key", alertKey).Msg("Failed to update alert event rate limit")
 		}
 
 		successCount++
