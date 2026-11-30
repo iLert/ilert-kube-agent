@@ -1,18 +1,36 @@
 ---
+# What the agent needs to watch pods and nodes and to build alerts: pod and
+# node status, the last log lines of a failing container, CPU and memory usage
+# from metrics-server, and the replica set that links a pod to its deployment
+# for the alert labels. The HTTP API needs more: see http-api/.
 kind: ClusterRole
 apiVersion: rbac.authorization.k8s.io/v1
 metadata:
   name: ilert-kube-agent
+  labels:
+    app: ilert-kube-agent
 rules:
   - apiGroups:
       - ""
     resources:
-      - nodes
       - pods
     verbs:
       - get
       - list
       - watch
+  - apiGroups:
+      - ""
+    resources:
+      - nodes
+    verbs:
+      - list
+      - watch
+  - apiGroups:
+      - ""
+    resources:
+      - pods/log
+    verbs:
+      - get
   - apiGroups:
       - "metrics.k8s.io"
     resources:
@@ -21,30 +39,37 @@ rules:
     verbs:
       - get
   - apiGroups:
-      - ""
-    resources:
-      - pods/log
-    verbs:
-      - get
-  - apiGroups:
-      - ""
-    resources:
-      - pods
-    verbs:
-      - delete
-  - apiGroups:
       - "apps"
     resources:
-      - deployments
       - replicasets
-      - statefulsets
-      - deployments/scale
-      - statefulsets/scale
     verbs:
-      - list
       - get
-      - patch
-      - update
+---
+kind: ClusterRoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: ilert-kube-agent
+  labels:
+    app: ilert-kube-agent
+subjects:
+  - kind: ServiceAccount
+    name: ilert-kube-agent
+    namespace: kube-system
+roleRef:
+  kind: ClusterRole
+  name: ilert-kube-agent
+  apiGroup: rbac.authorization.k8s.io
+---
+# Leader election with the lease named after settings.electionID in the
+# agent's namespace. Kubernetes cannot limit create to a resource name.
+kind: Role
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: ilert-kube-agent
+  namespace: kube-system
+  labels:
+    app: ilert-kube-agent
+rules:
   - apiGroups:
       - "coordination.k8s.io"
     resources:
@@ -55,36 +80,24 @@ rules:
       - "coordination.k8s.io"
     resources:
       - leases
+    resourceNames:
+      - "ilert-kube-agent"
     verbs:
       - get
       - update
-    resourceNames:
-      - "ilert-kube-agent"
 ---
-kind: ClusterRoleBinding
-apiVersion: rbac.authorization.k8s.io/v1
-metadata:
-  name: ilert-kube-agent
-subjects:
-  - kind: ServiceAccount
-    name: ilert-kube-agent
-    namespace: kube-system
-roleRef:
-  kind: ClusterRole
-  name: ilert-kube-agent
-  apiGroup: rbac.authorization.k8s.io
----
-apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
 metadata:
-  name: ilert-kube-agent-psp
+  name: ilert-kube-agent
+  namespace: kube-system
   labels:
     app: ilert-kube-agent
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: ilert-kube-agent-psp
 subjects:
   - kind: ServiceAccount
     name: ilert-kube-agent
     namespace: kube-system
+roleRef:
+  kind: Role
+  name: ilert-kube-agent
+  apiGroup: rbac.authorization.k8s.io

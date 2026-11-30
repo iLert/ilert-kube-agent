@@ -1,0 +1,51 @@
+---
+# Only needed with the HTTP API, that is with HTTP_AUTHORIZATION_KEY set:
+# deleting pods, changing the resources and replicas of the deployment,
+# stateful set or daemon set that owns a pod, and rolling it back. Without
+# these rules the API can still list pods and read pods and logs.
+#
+#   kubectl apply -f deployment/standard/http-api
+kind: ClusterRole
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: ilert-kube-agent-http-api
+  labels:
+    app: ilert-kube-agent
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - pods
+    verbs:
+      - delete
+  - apiGroups:
+      - "apps"
+    resources:
+      - deployments
+      - statefulsets
+      - daemonsets
+    verbs:
+      - get
+      - patch
+  - apiGroups:
+      - "apps"
+    resources:
+      - replicasets
+      - controllerrevisions
+    verbs:
+      - list
+---
+kind: ClusterRoleBinding
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: ilert-kube-agent-http-api
+  labels:
+    app: ilert-kube-agent
+subjects:
+  - kind: ServiceAccount
+    name: ilert-kube-agent
+    namespace: kube-system
+roleRef:
+  kind: ClusterRole
+  name: ilert-kube-agent-http-api
+  apiGroup: rbac.authorization.k8s.io
