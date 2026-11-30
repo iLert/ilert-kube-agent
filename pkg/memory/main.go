@@ -127,7 +127,7 @@ func (m *Monitor) checkMemory() {
 	}
 	m.mu.Unlock()
 
-	if !oldPressure && m.underPressure || oldLevel != m.pressureLevel {
+	if m.underPressure && oldLevel != m.pressureLevel {
 		log.Warn().
 			Uint64("allocated_mb", allocatedMB).
 			Uint64("sys_mb", sysMB).
@@ -135,6 +135,13 @@ func (m *Monitor) checkMemory() {
 			Float64("usage_percent", usagePercent).
 			Str("pressure_level", m.pressureLevel).
 			Msg("Memory pressure detected")
+	} else if oldPressure && !m.underPressure {
+		log.Info().
+			Uint64("allocated_mb", allocatedMB).
+			Uint64("sys_mb", sysMB).
+			Uint64("limit_mb", m.memoryLimitMB).
+			Float64("usage_percent", usagePercent).
+			Msg("Memory pressure resolved")
 	} else if m.underPressure {
 		log.Debug().
 			Uint64("allocated_mb", allocatedMB).
