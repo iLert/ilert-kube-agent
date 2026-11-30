@@ -1,21 +1,26 @@
 package storage
 
+import "sync/atomic"
+
+// Default is the storage the agent records its metrics in.
+var Default = &Storage{}
+
 // Storage prometheus metrics storage
 type Storage struct {
-	alertsCreatedCount float64
+	alertsCreatedCount atomic.Uint64
 }
 
 // Init initialize storage
 func (storage *Storage) Init() {
-	storage.alertsCreatedCount = 0
+	storage.alertsCreatedCount.Store(0)
 }
 
 // GetAlertsCreatedCount returns created alerts count
 func (storage *Storage) GetAlertsCreatedCount() float64 {
-	return storage.alertsCreatedCount
+	return float64(storage.alertsCreatedCount.Load())
 }
 
 // IncreaseAlertsCreatedCount increases created alerts count
 func (storage *Storage) IncreaseAlertsCreatedCount() {
-	storage.alertsCreatedCount++
+	storage.alertsCreatedCount.Add(1)
 }
