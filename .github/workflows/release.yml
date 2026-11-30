@@ -1,7 +1,8 @@
 name: release
 
-# Pushing a version tag (e.g. v2.8.0) is the whole release: tests run first,
-# then the image goes to Docker Hub and the GitHub release is created.
+# Pushing a version tag (e.g. v2.8.0) on a commit on master is the whole release:
+# the tag is checked, tests run, then the image goes to Docker Hub and the GitHub
+# release is created.
 on:
   push:
     tags:
@@ -17,8 +18,62 @@ env:
   IMAGE: ilert/ilert-kube-agent
 
 jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # list tags and compare the tagged commit with the default branch
+    outputs:
+      latest: ${{ steps.check.outputs.latest }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # all tags, to find the newest release
+
+      - name: Check that the tag is a version on the default branch
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag $TAG is not a version tag (vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-PRERELEASE)."
+            exit 1
+          fi
+          status="$(gh api "repos/$REPO/compare/$DEFAULT_BRANCH...$GITHUB_SHA" --jq .status)"
+          case "$status" in
+            identical|behind) ;;
+            *)
+              echo "::error::$TAG ($GITHUB_SHA) is not on $DEFAULT_BRANCH."
+              exit 1
+              ;;
+          esac
+          prerelease=false
+          if [[ "$TAG" == *-* ]]; then
+            prerelease=true
+          fi
+          # latest follows the highest release, so a fix for an older line does not move it back
+          newest="$(git tag --list 'v*.*.*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+          latest=false
+          if [[ "$prerelease" == false && "$TAG" == "$newest" ]]; then
+            latest=true
+          fi
+          echo "Tag $TAG: prerelease=$prerelease, newest release=$newest, latest=$latest"
+          {
+            echo "prerelease=$prerelease"
+            echo "latest=$latest"
+          } >> "$GITHUB_OUTPUT"
+
   ci:
     name: CI
+    needs: check
     # A same-repository reusable workflow called with ./ runs from the same
     # commit as this workflow. The newer $/ form is not yet understood by
     # actionlint (v1.7.12), so ./ stays for now.
@@ -28,7 +83,7 @@ jobs:
 
   image:
     name: Publish image to Docker Hub
-    needs: ci
+    needs: [check, ci]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: release
@@ -49,8 +104,8 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # Tags: <release tag>, <full commit SHA>, and latest unless the tag
-      # looks like a pre-release (contains "-", e.g. v2.8.0-rc.1).
+      # Tags: <release tag>, <full commit SHA>, and latest for the highest
+      # release (not for pre-releases such as v2.8.0-rc.1).
       - name: Image metadata
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
@@ -61,7 +116,7 @@ jobs:
           tags: |
             type=ref,event=tag
             type=sha,format=long,prefix=
-            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+            type=raw,value=latest,enable=${{ needs.check.outputs.latest == 'true' }}
 
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -79,7 +134,7 @@ jobs:
 
   github-release:
     name: Create GitHub release
-    needs: image
+    needs: [check, image]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -90,13 +145,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+          LATEST: ${{ needs.check.outputs.latest }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists, leaving it unchanged."
             exit 0
           fi
-          flags=(--verify-tag --generate-notes --title "$TAG")
-          if [[ "$TAG" == *-* ]]; then
+          flags=(--verify-tag --generate-notes --title "$TAG" --latest="$LATEST")
+          if [[ "$PRERELEASE" == true ]]; then
             flags+=(--prerelease)
           fi
           gh release create "$TAG" "${flags[@]}"
