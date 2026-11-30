@@ -1,24 +1,79 @@
-# ilert-kube-agent
+<p align="center">
+  <a href="https://www.ilert.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/iLert/ilert-kube-agent/HEAD/.github/assets/ilert-logo-dark-mode.svg">
+      <img alt="ilert" src="https://raw.githubusercontent.com/iLert/ilert-kube-agent/HEAD/.github/assets/ilert-logo.svg" width="160">
+    </picture>
+  </a>
+</p>
 
-[![CI](https://github.com/iLert/ilert-kube-agent/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/iLert/ilert-kube-agent/actions/workflows/ci.yml)
-[![Docker Pulls](https://img.shields.io/docker/pulls/ilert/ilert-kube-agent.svg)](https://hub.docker.com/r/ilert/ilert-kube-agent)
+<h1 align="center">ilert Kubernetes agent</h1>
 
-ilert-kube-agent runs in your Kubernetes cluster, watches the Kubernetes API and sends alert events to an
-[ilert Kubernetes alert source](https://docs.ilert.com/integrations/inbound-integrations/kubernetes) when pods
-or nodes are unhealthy: containers terminated (for example `OOMKilled`, `Error`, `Evicted`), containers stuck
-waiting (for example `CrashLoopBackOff`, `ImagePullBackOff`), restart counts over a threshold, and pods or nodes
-using more than a set percentage of their CPU or memory limit or capacity. Pod status alerts include the last
-lines of the container log, and alerts can carry links you configure. You can run several replicas; leader
-election keeps one of them active. Optionally, the agent serves an authenticated HTTP API that ilert's AI agent
-uses to read pods and logs, delete pods, change workload resources and roll workloads back.
+<p align="center">
+  Alerts from your Kubernetes clusters in ilert: crashing and failing pods, restart loops, resource limits and node problems.
+</p>
 
-Node alert example:
+<p align="center">
+  <a href="https://github.com/iLert/ilert-kube-agent/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/iLert/ilert-kube-agent/actions/workflows/ci.yml/badge.svg?branch=master"></a>
+  <a href="https://github.com/iLert/ilert-kube-agent/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/iLert/ilert-kube-agent?sort=semver"></a>
+  <a href="https://hub.docker.com/r/ilert/ilert-kube-agent"><img alt="Docker pulls" src="https://img.shields.io/docker/pulls/ilert/ilert-kube-agent"></a>
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
+</p>
 
-![Node alert example](img/slack_node_cpu_alert.png)
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="https://docs.ilert.com/integrations/inbound-integrations/kubernetes">ilert docs</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
 
-Pod alert example:
+---
 
-![Pod alert example](img/slack_pod_cpu_alert.png)
+The ilert Kubernetes agent runs in your cluster, watches the Kubernetes API and sends alert events to an [ilert Kubernetes alert source](https://docs.ilert.com/integrations/inbound-integrations/kubernetes) when pods or nodes become unhealthy. ilert then routes the alert to the right on-call responder through your escalation policies.
+
+```mermaid
+flowchart LR
+  subgraph cluster["Your Kubernetes cluster"]
+    api["Kubernetes API"] --> agent["ilert Kubernetes agent"]
+    metrics["metrics-server"] -.-> agent
+  end
+  agent -- "alert events" --> ilert["ilert"]
+  ilert -- "notifies" --> oncall["On-call responder"]
+```
+
+## Features
+
+- **Pod failures**: containers that terminate with `OOMKilled`, `Error`, `Evicted` and similar reasons, or wait in `CrashLoopBackOff`, `ImagePullBackOff` and similar states.
+- **Restart loops**: containers whose restart count reaches a threshold.
+- **Resource pressure**: pods and nodes using more than a set share of their CPU or memory limit or capacity (with [metrics-server](https://github.com/kubernetes-sigs/metrics-server)).
+- **Context in every alert**: pod details, labels, the last lines of the container log, and links you configure, for example to your dashboards.
+- **Noise control**: one alert per pod or node, rate-limited events, and optional resolve events when usage drops below the threshold.
+- **High availability**: run several replicas; leader election keeps one active.
+- **Optional HTTP API** for ilert's AI agent to read pods and logs, delete pods, change workload resources and roll workloads back, protected by a bearer token.
+
+A pod alert in ilert looks like this:
+
+```text
+Pod shop/checkout-7d9c terminated - OOMKilled
+
+Name: checkout-7d9c
+Namespace: shop
+Reason: OOMKilled
+Exit code: 137
+Started at: 2026-11-30 13:24:13 +0000 UTC
+Finished at: 2026-11-30 13:26:27 +0000 UTC
+```
+
+## Contents
+
+- [Requirements](#requirements)
+- [Install](#install): [Helm](#helm), [Terraform](#terraform), [plain manifests](#plain-manifests)
+- [Configuration](#configuration) and [HTTP endpoints](#http-endpoints)
+- [Example](#example)
+- [Versioning](#versioning)
+- [Contributing](#contributing)
+- [Support](#support)
+- [License](#license)
 
 ## Requirements
 
@@ -252,12 +307,15 @@ Pin a release tag rather than `latest`, or pin the digest as well:
 them with `docker buildx imagetools inspect ilert/ilert-kube-agent:v2.8.0 --format '{{ json .Provenance }}'`
 (or `.SBOM`).
 
+## Contributing
+
+Bug reports, feature requests and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build and test the agent, and the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Support
 
-- Bugs and feature requests: [GitHub issues](https://github.com/iLert/ilert-kube-agent/issues).
-- ilert customers: [support@ilert.com](mailto:support@ilert.com), see
-  [contact](https://docs.ilert.com/knowledge-base/contact).
-- Security vulnerabilities: see [SECURITY.md](SECURITY.md); please do not open a public issue.
+- **Bugs and feature requests**: [GitHub issues](https://github.com/iLert/ilert-kube-agent/issues/new/choose).
+- **ilert customers**: [support@ilert.com](mailto:support@ilert.com), see [contact options](https://docs.ilert.com/knowledge-base/contact).
+- **Security vulnerabilities**: please report them privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
