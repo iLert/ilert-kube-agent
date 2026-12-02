@@ -13,8 +13,8 @@ body:
     id: version
     attributes:
       label: "Agent version"
-      description: "The image tag you run, for example `v2.8.0`."
-      placeholder: "v2.8.0"
+      description: "The image tag you run, for example `v3.0.0`."
+      placeholder: "v3.0.0"
     validations:
       required: true
   - type: dropdown

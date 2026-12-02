@@ -85,12 +85,12 @@ Finished at: 2026-11-30 13:26:27 +0000 UTC
   [Kubernetes integration guide](https://docs.ilert.com/integrations/inbound-integrations/kubernetes) shows how to
   create one.
 
-The image `ilert/ilert-kube-agent` is built for `linux/amd64` and `linux/arm64` from v2.8.0 on (`linux/amd64`
+The image `ilert/ilert-kube-agent` is built for `linux/amd64` and `linux/arm64` from v3.0.0 on (`linux/amd64`
 only before).
 
 ## Install
 
-Replace `v2.8.0` below with the [latest release](https://github.com/iLert/ilert-kube-agent/releases/latest).
+Replace `v3.0.0` below with the [latest release](https://github.com/iLert/ilert-kube-agent/releases/latest).
 The Helm chart and the Terraform module default to older agent versions, so set the image tag explicitly.
 
 ### Helm
@@ -101,7 +101,7 @@ helm repo update
 
 helm upgrade --install ilert-kube-agent ilert/ilert-kube-agent \
   --namespace kube-system \
-  --set image.tag=v2.8.0 \
+  --set image.tag=v3.0.0 \
   --set config.settings.apiKey="<your integration key>"
 ```
 
@@ -129,7 +129,7 @@ module "ilert-kube-agent" {
   version = "1.0.0"
 
   api_key = "<your integration key>"
-  image   = "ilert/ilert-kube-agent:v2.8.0"
+  image   = "ilert/ilert-kube-agent:v3.0.0"
 
   # Optional: enables the HTTP API for ilert's AI agent.
   # http_authorization_key = "<key>"
@@ -148,7 +148,7 @@ command-line arguments, which are visible in the Deployment.
 ### Plain manifests
 
 The manifests in [`deployment/standard`](deployment/standard) install the agent into `kube-system` with two
-replicas of `ilert/ilert-kube-agent:v2.8.0`, running as a non-root user with a read-only root file system. The
+replicas of `ilert/ilert-kube-agent:v3.0.0`, running as a non-root user with a read-only root file system. The
 agent can read pods, logs, nodes, their metrics and replica sets, and write only its leader election lease.
 
 1. Store the integration key in a Secret:
@@ -326,7 +326,7 @@ Helm values that enable all pod and node alarms, skip evicted pods and add a log
 ```yaml
 # values.yaml
 image:
-  tag: v2.8.0
+  tag: v3.0.0
 
 config:
   settings:
@@ -367,12 +367,12 @@ The same settings work without Helm as a config file: put the contents of the `c
 Releases follow [semantic versioning](https://semver.org/). Each release is a `vMAJOR.MINOR.PATCH` git tag with
 release notes on the [releases page](https://github.com/iLert/ilert-kube-agent/releases). Images are on
 [Docker Hub](https://hub.docker.com/r/ilert/ilert-kube-agent) as `ilert/ilert-kube-agent`, tagged with the
-release tag (for example `v2.8.0`), the full commit SHA, and `latest` for the newest release that is not a
+release tag (for example `v3.0.0`), the full commit SHA, and `latest` for the newest release that is not a
 pre-release.
 
 Pin a release tag rather than `latest`, or pin the digest as well:
-`ilert/ilert-kube-agent:v2.8.0@sha256:<digest>`. Images from v2.8.0 on carry SLSA provenance and an SBOM; view
-them with `docker buildx imagetools inspect ilert/ilert-kube-agent:v2.8.0 --format '{{ json .Provenance }}'`
+`ilert/ilert-kube-agent:v3.0.0@sha256:<digest>`. Images from v3.0.0 on carry SLSA provenance and an SBOM; view
+them with `docker buildx imagetools inspect ilert/ilert-kube-agent:v3.0.0 --format '{{ json .Provenance }}'`
 (or `.SBOM`).
 
 ## Contributing
