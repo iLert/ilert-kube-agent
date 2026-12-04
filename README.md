@@ -181,7 +181,10 @@ the version and narrow the permissions:
 2. If you use the HTTP API, add its key to the Secret and apply `deployment/standard/http-api`, as described in
    [Securing the HTTP API](#securing-the-http-api). The v3 base ClusterRole no longer allows deleting pods or
    changing workloads.
-3. Apply the manifests as in step 2 above.
+3. Apply the manifests as in step 2 above. If the key was set in the deployment other than through the applied
+   file, for example with `kubectl set env`, this fails because `valueFrom` "may not be specified when `value` is
+   not empty". Then delete the deployment with `kubectl -n kube-system delete deployment ilert-kube-agent` and
+   apply again.
 4. Delete the RoleBinding of the v2 manifests to the removed PodSecurityPolicy ClusterRole, which `kubectl apply`
    leaves in place. It is in the namespace that was the default when you applied them, usually `default`:
 
@@ -290,16 +293,19 @@ pods (`400` without it).
 | `GET /api/pods/{name}` | `namespace` | The pod object. |
 | `GET /api/pods/{name}/logs` | `namespace`, `limit` (lines, 10 to 500, default 100), `previous=true` (the previous container) | The last log lines, as text. |
 | `DELETE /api/pods/{name}` | `namespace`, `gracePeriodSeconds`, `propagationPolicy` (`Orphan`, `Background` or `Foreground`) | `{}` |
-| `PATCH /api/workloads/{name}` | `namespace`, `waitTimeout` (seconds to wait for a new pod, 0 to 10, default 4) | `{"newPodName": ...}`, `null` if no new pod started in time. |
-| `PATCH /api/workloads/{name}/rollback` | `namespace`, `waitTimeout` | `{"newPodName": ...}`, as above. |
+| `PATCH /api/workloads/{name}` | `namespace`, `waitTimeout` (seconds to wait for a new pod, 0 to 10, default 4) | `{"newPodName": ...}`: a pod with the new resources, possibly still starting (with only `replicas` changed, an existing pod), or `null` if there was none in time. |
+| `PATCH /api/workloads/{name}/rollback` | `namespace`, `waitTimeout` | `{"newPodName": ...}`: a pod of the revision rolled back to, or `null` as above. |
 
-`PATCH /api/workloads/{name}` changes the deployment, stateful set or daemon set that owns the pod. Its JSON body
-sets at least one of `cpuLimit`, `memoryLimit`, `cpuRequest` and `memoryRequest` (Kubernetes quantities such as
-`"500m"` or `"512Mi"`, applied to every container) and `replicas` (not for daemon sets). Request bodies are
-limited to 128 bytes (`413` above). The rollback endpoint returns the workload to its previous revision, as
-`kubectl rollout undo` does. Missing or invalid parameters and bodies are a `400`, a missing pod is a `404`, and
-other failures are a `500`. The logs endpoint is lenient: a `limit` that is not a number from 10 to 500 means 100,
-and a `previous` other than `true` means the current container.
+`PATCH /api/workloads/{name}` changes the deployment, stateful set or daemon set that owns the pod. Its JSON body sets
+at least one of `cpuLimit`, `memoryLimit`, `cpuRequest` and `memoryRequest` (Kubernetes quantities such as `"500m"` or
+`"512Mi"`, applied to every container) and `replicas` (not for daemon sets). Request bodies are limited to 128 bytes
+(`413` above). The rollback endpoint returns the workload to its previous revision, the one `kubectl rollout undo`
+picks; unlike kubectl, it also changes a paused deployment, which rolls back when it is resumed. A `null` `newPodName`
+does not mean that the change failed: stateful sets, and daemon sets without `maxSurge`, start a new pod only after
+the old one has terminated, which can take longer than `waitTimeout`. Missing or malformed parameters and bodies are a
+`400`, a missing pod is a `404`, and other failures, including values that Kubernetes rejects, such as an invalid
+quantity, are a `500`. The logs endpoint is lenient: a `limit` that is not a number from 10 to 500 means 100, and a
+`previous` other than `true` means the current container.
 
 ### Securing the HTTP API
 
