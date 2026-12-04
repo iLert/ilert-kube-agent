@@ -43,7 +43,7 @@ func NewMonitor(memoryLimitMB uint64) *Monitor {
 	return &Monitor{
 		ctx:           ctx,
 		cancel:        cancel,
-		enabled:       true,
+		enabled:       memoryLimitMB > 0, // without a limit, there is nothing to measure the usage against
 		memoryLimitMB: memoryLimitMB,
 		lastGC:        time.Now(),
 	}
@@ -95,18 +95,17 @@ func (m *Monitor) monitorLoop() {
 }
 
 func (m *Monitor) checkMemory() {
+	if m.memoryLimitMB == 0 {
+		return
+	}
+
 	var mstats runtime.MemStats
 	runtime.ReadMemStats(&mstats)
 
 	allocatedMB := mstats.Alloc / 1024 / 1024
 	sysMB := mstats.Sys / 1024 / 1024
 
-	var usagePercent float64
-	if m.memoryLimitMB > 0 {
-		usagePercent = (float64(sysMB) / float64(m.memoryLimitMB)) * 100
-	} else {
-		usagePercent = (float64(sysMB) / float64(sysMB*125/100)) * 100
-	}
+	usagePercent := (float64(sysMB) / float64(m.memoryLimitMB)) * 100
 
 	m.mu.Lock()
 	oldPressure := m.underPressure
@@ -245,20 +244,10 @@ func GetMemoryLimitMB() uint64 {
 		return limit
 	}
 
-	// If no limit found, use a conservative default based on system memory
-	// or return 0 to use percentage-based heuristics
-	var mstats runtime.MemStats
-	runtime.ReadMemStats(&mstats)
-	sysMB := mstats.Sys / 1024 / 1024
-
-	// Default to 80% of current system memory as a safety limit
-	defaultLimit := sysMB * 125 / 100
-	log.Info().
-		Uint64("default_limit_mb", defaultLimit).
-		Uint64("sys_mb", sysMB).
-		Msg("No memory limit found, using default based on system memory")
-
-	return defaultLimit
+	// A limit derived from the memory in use at startup was soon exceeded by
+	// normal growth, and the pod and node resource checks were then skipped.
+	log.Info().Msg("No memory limit found: the agent does not monitor its memory use")
+	return 0
 }
 
 func readCgroupV2MemoryLimit() uint64 {

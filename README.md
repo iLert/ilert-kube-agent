@@ -262,7 +262,7 @@ Other environment variables:
 | `KUBECONFIG` | none | Base64-encoded kubeconfig content (not a path). The agent writes it to `/tmp/kubeconfig` and uses it instead of `settings.kubeconfig`. |
 | `REDIS_ENABLED` | none | `true` keeps the alert rate-limit counters in Redis instead of in memory. |
 | `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` | `localhost`, `6379`, empty | Redis connection, used when `REDIS_ENABLED=true`. |
-| `MEMORY_LIMIT_MB` | from the cgroup | Memory limit the agent's self-monitoring uses to decide when to force garbage collection. |
+| `MEMORY_LIMIT_MB` | from the cgroup | Memory limit against which the agent checks its own memory use: from 70% of it, the agent forces garbage collection, and from 85% it also skips the pod and node resource checks. Without a limit from the cgroup or this variable, the agent does not check. |
 
 Other flags: `--config=<path>`, `--run-once` (check the cluster, all pods and all nodes once, then exit; no leader
 election and no HTTP server; the exit status is 1 when the cluster check fails or an alert event could not be
