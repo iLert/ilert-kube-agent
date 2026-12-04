@@ -111,12 +111,19 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       # A published version is not rebuilt, for example by re-running an old release.
+      # Only "not found" means not published: any other error, such as a rate
+      # limit or a network problem, stops the release.
       - name: Check that the version is not published yet
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          if docker buildx imagetools inspect "$IMAGE:$TAG" > /dev/null 2>&1; then
+          if output="$(docker buildx imagetools inspect "$IMAGE:$TAG" 2>&1)"; then
             echo "::error::$IMAGE:$TAG exists already. Release a new version instead."
+            exit 1
+          fi
+          if ! grep -q ': not found$' <<< "$output"; then
+            echo "$output"
+            echo "::error::Could not check whether $IMAGE:$TAG exists."
             exit 1
           fi
 
