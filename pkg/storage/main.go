@@ -10,11 +10,6 @@ type Storage struct {
 	alertsCreatedCount atomic.Uint64
 }
 
-// Init initialize storage
-func (storage *Storage) Init() {
-	storage.alertsCreatedCount.Store(0)
-}
-
 // GetAlertsCreatedCount returns created alerts count
 func (storage *Storage) GetAlertsCreatedCount() float64 {
 	return float64(storage.alertsCreatedCount.Load())
