@@ -36,8 +36,10 @@ func (rc *cacheInterface) Init() {
 			Addr:     fmt.Sprintf("%s:%s", redisHost, redisPort),
 			Password: redisPassword,
 			DB:       0,
-			// Keep the RESP2 protocol and the connection handshake of the
-			// go-redis v8 client this replaced.
+			// RESP2, as with the go-redis v8 client this replaced. v9 sends
+			// HELLO 2 on each new connection; if the server answers with an
+			// error, as Redis before 6.0 does, it continues with AUTH when a
+			// password is set. DisableIdentity leaves out CLIENT SETINFO.
 			Protocol:        2,
 			DisableIdentity: true,
 		})
