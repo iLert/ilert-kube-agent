@@ -29,17 +29,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: read # list tags and compare the tagged commit with the default branch
+      contents: read # compare the tagged commit with the default branch
     outputs:
-      latest: ${{ steps.check.outputs.latest }}
       prerelease: ${{ steps.check.outputs.prerelease }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # all tags, to find the newest release
-
       - name: Check that the tag is a version on the default branch
         id: check
         env:
@@ -65,17 +58,8 @@ jobs:
           if [[ "$TAG" == *-* ]]; then
             prerelease=true
           fi
-          # latest follows the highest release, so a fix for an older line does not move it back
-          newest="$(git tag --list 'v*.*.*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
-          latest=false
-          if [[ "$prerelease" == false && "$TAG" == "$newest" ]]; then
-            latest=true
-          fi
-          echo "Tag $TAG: prerelease=$prerelease, newest release=$newest, latest=$latest"
-          {
-            echo "prerelease=$prerelease"
-            echo "latest=$latest"
-          } >> "$GITHUB_OUTPUT"
+          echo "Tag $TAG: prerelease=$prerelease"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
 
   ci:
     name: CI
@@ -93,6 +77,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: release
+    # Releases publish one at a time, and each decides on latest inside this job,
+    # so a release that finishes after a higher one cannot move latest back.
+    # queue: max lets every waiting release run in turn; without it, GitHub
+    # cancels a waiting one when the next arrives. actionlint 1.7.12 does not
+    # know the key yet.
+    concurrency:
+      group: release-image
+      queue: max
     permissions:
       contents: read # checkout
     steps:
@@ -100,6 +92,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # all tags, to find the newest release
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -127,6 +120,22 @@ jobs:
             exit 1
           fi
 
+      # latest follows the highest release, so a fix for an older line does not
+      # move it back.
+      - name: Decide on latest
+        id: latest
+        env:
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+        run: |
+          newest="$(git tag --list 'v*.*.*' | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)"
+          latest=false
+          if [[ "$PRERELEASE" == false && "$TAG" == "$newest" ]]; then
+            latest=true
+          fi
+          echo "Tag $TAG: newest release=$newest, latest=$latest"
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+
       # Tags: <release tag>, <full commit SHA>, and latest for the highest
       # release (not for pre-releases such as v3.0.0-rc.1).
       - name: Image metadata
@@ -139,7 +148,7 @@ jobs:
           tags: |
             type=ref,event=tag
             type=sha,format=long,prefix=
-            type=raw,value=latest,enable=${{ needs.check.outputs.latest == 'true' }}
+            type=raw,value=latest,enable=${{ steps.latest.outputs.latest == 'true' }}
 
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -160,6 +169,11 @@ jobs:
     needs: [check, image]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # As for the image: one release at a time, deciding on latest right before
+    # the GitHub release is created, also when the job is re-run later.
+    concurrency:
+      group: release-github
+      queue: max
     permissions:
       contents: write # create the GitHub release
     steps:
@@ -169,13 +183,19 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
           PRERELEASE: ${{ needs.check.outputs.prerelease }}
-          LATEST: ${{ needs.check.outputs.latest }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG already exists, leaving it unchanged."
             exit 0
           fi
-          flags=(--verify-tag --generate-notes --title "$TAG" --latest="$LATEST")
+          # GitHub's latest release follows the highest release, as the latest image tag does.
+          newest="$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref | ltrimstr("refs/tags/")' \
+            | { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true; } | sort -V | tail -n 1)"
+          latest=false
+          if [[ "$PRERELEASE" == false && "$TAG" == "$newest" ]]; then
+            latest=true
+          fi
+          flags=(--verify-tag --generate-notes --title "$TAG" --latest="$latest")
           if [[ "$PRERELEASE" == true ]]; then
             flags+=(--prerelease)
           fi
