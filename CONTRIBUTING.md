@@ -50,11 +50,11 @@ The agent reads a `KUBECONFIG` environment variable as base64-encoded kubeconfig
 
 | Path | Contents |
 | --- | --- |
-| `cmd/` | Entry point and command-line flags |
+| `cmd/` | Entry point, command-line flags and their defaults |
 | `pkg/watcher/` | Pod and node watchers, the alarm logic |
 | `pkg/alert/` | Sending events to ilert, with rate limiting |
 | `pkg/commander/` | The authenticated HTTP API |
-| `pkg/config/` | Configuration defaults, loading and validation |
+| `pkg/config/` | Configuration loading and validation |
 | `deployment/` | Plain Kubernetes manifests |
 
 ## Pull requests
@@ -64,11 +64,13 @@ The agent reads a `KUBECONFIG` environment variable as base64-encoded kubeconfig
 3. Write commit subjects in the imperative mood with a [Conventional Commits](https://www.conventionalcommits.org) type, for example `fix: validate node thresholds`.
 4. Make sure `make test` and `make lint` pass, then open the pull request and fill in the template.
 
-A maintainer reviews every pull request. CI must pass before it is merged.
+A maintainer reviews every pull request and merges it only after CI has passed.
 
 ## Releases
 
-Maintainers release by pushing a `vX.Y.Z` tag on `master`. The release workflow runs CI, publishes the multi-arch image `ilert/ilert-kube-agent` to Docker Hub with provenance and an SBOM, and creates the GitHub release with notes generated from the merged pull requests.
+Maintainers release by pushing a `vX.Y.Z` tag on `master`. The release workflow runs CI, publishes the multi-arch image `ilert/ilert-kube-agent` to Docker Hub with provenance and an SBOM, and creates the GitHub release with notes generated from the merged pull requests. Releases publish one at a time, and the `latest` image tag and GitHub's latest release are decided right before publishing, so they move only to the highest release.
+
+If a release fails after its image was published, for example while creating the GitHub release, use **Re-run failed jobs**: the image job does not run again. A re-run of the image job stops at its check if the version is already on Docker Hub, for example after the job failed once the image was pushed. Then add any missing image tag (the version, the commit SHA and, for the highest release, `latest`) with `docker buildx imagetools create --tag ilert/ilert-kube-agent:<missing tag> ilert/ilert-kube-agent:<version>`, and create the GitHub release by hand with `gh release create <version> --verify-tag --generate-notes --title <version>`, adding `--latest=false` unless it is the highest release, and `--prerelease` for a pre-release.
 
 ## License
 
