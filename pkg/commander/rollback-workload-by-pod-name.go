@@ -58,7 +58,7 @@ func RollbackWorkloadByPodNameHandler(ctx *gin.Context, cfg *config.Config) {
 	})
 }
 
-func rollbackWorkloadByPodName(clientset *kubernetes.Clientset, namespace, podName string, waitTimeout time.Duration) (*string, error, bool) {
+func rollbackWorkloadByPodName(clientset kubernetes.Interface, namespace, podName string, waitTimeout time.Duration) (*string, error, bool) {
 	workload, err, isPodNotFound := FindWorkloadByPodName(clientset, namespace, podName)
 	if err != nil {
 		log.Error().Err(err).
@@ -87,7 +87,7 @@ func rollbackWorkloadByPodName(clientset *kubernetes.Clientset, namespace, podNa
 	}
 }
 
-func rollbackDeployment(clientset *kubernetes.Clientset, namespace, deploymentName string, waitTimeout time.Duration) (*string, error) {
+func rollbackDeployment(clientset kubernetes.Interface, namespace, deploymentName string, waitTimeout time.Duration) (*string, error) {
 	deployment, err := clientset.AppsV1().Deployments(namespace).Get(context.TODO(), deploymentName, metav1.GetOptions{})
 	if err != nil {
 		log.Error().Err(err).
@@ -174,7 +174,7 @@ func rollbackDeployment(clientset *kubernetes.Clientset, namespace, deploymentNa
 	return newPodName, nil
 }
 
-func rollbackStatefulSet(clientset *kubernetes.Clientset, namespace, statefulSetName string, waitTimeout time.Duration) (*string, error) {
+func rollbackStatefulSet(clientset kubernetes.Interface, namespace, statefulSetName string, waitTimeout time.Duration) (*string, error) {
 	statefulSet, err := clientset.AppsV1().StatefulSets(namespace).Get(context.TODO(), statefulSetName, metav1.GetOptions{})
 	if err != nil {
 		log.Error().Err(err).
@@ -228,7 +228,7 @@ func rollbackStatefulSet(clientset *kubernetes.Clientset, namespace, statefulSet
 	return newPodName, nil
 }
 
-func rollbackDaemonSet(clientset *kubernetes.Clientset, namespace, daemonSetName string, waitTimeout time.Duration) (*string, error) {
+func rollbackDaemonSet(clientset kubernetes.Interface, namespace, daemonSetName string, waitTimeout time.Duration) (*string, error) {
 	daemonSet, err := clientset.AppsV1().DaemonSets(namespace).Get(context.TODO(), daemonSetName, metav1.GetOptions{})
 	if err != nil {
 		log.Error().Err(err).

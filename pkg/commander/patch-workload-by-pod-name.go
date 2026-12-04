@@ -78,7 +78,7 @@ func PatchResourcesByPodNameHandler(ctx *gin.Context, cfg *config.Config) {
 	})
 }
 
-func setResourcesByPodName(clientset *kubernetes.Clientset, namespace, podName string, resources *Resources, waitTimeout time.Duration) (*string, error, bool) {
+func setResourcesByPodName(clientset kubernetes.Interface, namespace, podName string, resources *Resources, waitTimeout time.Duration) (*string, error, bool) {
 	workload, err, isPodNotFound := FindWorkloadByPodName(clientset, namespace, podName)
 	if err != nil {
 		log.Error().Err(err).
@@ -107,7 +107,7 @@ func setResourcesByPodName(clientset *kubernetes.Clientset, namespace, podName s
 	}
 }
 
-func setDeploymentResources(clientset *kubernetes.Clientset, namespace, deploymentName string, resources *Resources, waitTimeout time.Duration) (*string, error) {
+func setDeploymentResources(clientset kubernetes.Interface, namespace, deploymentName string, resources *Resources, waitTimeout time.Duration) (*string, error) {
 	deployment, err := clientset.AppsV1().Deployments(namespace).Get(context.TODO(), deploymentName, metav1.GetOptions{})
 	if err != nil {
 		log.Error().Err(err).
@@ -174,7 +174,7 @@ func setDeploymentResources(clientset *kubernetes.Clientset, namespace, deployme
 	return newPodName, nil
 }
 
-func setStatefulSetResources(clientset *kubernetes.Clientset, namespace, statefulSetName string, resources *Resources, waitTimeout time.Duration) (*string, error) {
+func setStatefulSetResources(clientset kubernetes.Interface, namespace, statefulSetName string, resources *Resources, waitTimeout time.Duration) (*string, error) {
 	statefulSet, err := clientset.AppsV1().StatefulSets(namespace).Get(context.TODO(), statefulSetName, metav1.GetOptions{})
 	if err != nil {
 		log.Error().Err(err).
@@ -236,7 +236,7 @@ func setStatefulSetResources(clientset *kubernetes.Clientset, namespace, statefu
 	return newPodName, err
 }
 
-func setDaemonSetResources(clientset *kubernetes.Clientset, namespace, daemonSetName string, resources *Resources, waitTimeout time.Duration) (*string, error) {
+func setDaemonSetResources(clientset kubernetes.Interface, namespace, daemonSetName string, resources *Resources, waitTimeout time.Duration) (*string, error) {
 	daemonSet, err := clientset.AppsV1().DaemonSets(namespace).Get(context.TODO(), daemonSetName, metav1.GetOptions{})
 	if err != nil {
 		log.Error().Err(err).
