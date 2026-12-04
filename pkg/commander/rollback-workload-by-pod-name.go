@@ -214,7 +214,7 @@ func rollbackStatefulSet(clientset *kubernetes.Clientset, namespace, statefulSet
 	var newPodName *string
 	chNewPodName := make(chan *string, 1)
 	chError := make(chan error, 1)
-	go getNewPodNameForStatefulSet(statefulSet, currentRevision, clientset, waitTimeout, chNewPodName, chError)
+	go getNewPodNameForStatefulSet(statefulSet, statefulSet.Status.UpdateRevision, clientset, waitTimeout, chNewPodName, chError)
 	newPodName = <-chNewPodName
 	err = <-chError
 	if err != nil {
@@ -253,7 +253,7 @@ func rollbackDaemonSet(clientset *kubernetes.Clientset, namespace, daemonSetName
 
 	// A controller revision stores the pod template as a strategic merge patch,
 	// which is applied as is, as with kubectl rollout undo.
-	_, err = clientset.AppsV1().DaemonSets(namespace).Patch(context.TODO(), daemonSetName, types.StrategicMergePatchType, previousRevision.Data.Raw, metav1.PatchOptions{})
+	patched, err := clientset.AppsV1().DaemonSets(namespace).Patch(context.TODO(), daemonSetName, types.StrategicMergePatchType, previousRevision.Data.Raw, metav1.PatchOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("failed to rollback daemonset: %v", err)
 	}
@@ -262,7 +262,7 @@ func rollbackDaemonSet(clientset *kubernetes.Clientset, namespace, daemonSetName
 	var newPodName *string
 	chNewPodName := make(chan *string, 1)
 	chError := make(chan error, 1)
-	go getNewPodNameForDaemonSet(daemonSet, clientset, waitTimeout, chNewPodName, chError)
+	go getNewPodNameForDaemonSet(patched, clientset, waitTimeout, chNewPodName, chError)
 	newPodName = <-chNewPodName
 	err = <-chError
 	if err != nil {

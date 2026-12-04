@@ -217,7 +217,7 @@ func setStatefulSetResources(clientset *kubernetes.Clientset, namespace, statefu
 	chNewPodName := make(chan *string, 1)
 	chError := make(chan error, 1)
 	if resourcePatchCount > 0 {
-		go getNewPodNameForStatefulSet(statefulSet, statefulSet.Status.CurrentRevision, clientset, waitTimeout, chNewPodName, chError)
+		go getNewPodNameForStatefulSet(statefulSet, statefulSet.Status.UpdateRevision, clientset, waitTimeout, chNewPodName, chError)
 		newPodName = <-chNewPodName
 		err = <-chError
 	} else {
@@ -269,7 +269,7 @@ func setDaemonSetResources(clientset *kubernetes.Clientset, namespace, daemonSet
 		return nil, fmt.Errorf("failed to marshal patches: %v", err)
 	}
 
-	_, err = clientset.AppsV1().DaemonSets(namespace).Patch(context.TODO(), daemonSetName, types.JSONPatchType, patchBytes, metav1.PatchOptions{})
+	patched, err := clientset.AppsV1().DaemonSets(namespace).Patch(context.TODO(), daemonSetName, types.JSONPatchType, patchBytes, metav1.PatchOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +278,7 @@ func setDaemonSetResources(clientset *kubernetes.Clientset, namespace, daemonSet
 	chNewPodName := make(chan *string, 1)
 	chError := make(chan error, 1)
 	if resourcePatchCount > 0 {
-		go getNewPodNameForDaemonSet(daemonSet, clientset, waitTimeout, chNewPodName, chError)
+		go getNewPodNameForDaemonSet(patched, clientset, waitTimeout, chNewPodName, chError)
 		newPodName = <-chNewPodName
 		err = <-chError
 	} else {
