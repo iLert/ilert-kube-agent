@@ -73,17 +73,52 @@ func keyID(key string) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-// redactError replaces the integration key in a delivery error with its
-// redacted form. Transport errors are *url.Error values whose URL ends in the
-// key; the message of any other error is redacted as a whole.
+// minKeyPrefix is the length from which the start of an integration key is
+// redacted where the rest of the key is missing.
+const minKeyPrefix = 4
+
+// redactString replaces the integration key in s with its redacted form, and
+// so every run of at least minKeyPrefix characters that matches the start of
+// the key: ilert-go cuts the response body in an error message after 512
+// bytes, so an error page that echoes the event URL can end inside the key.
+func redactString(s, key string) string {
+	if len(key) < minKeyPrefix {
+		return strings.ReplaceAll(s, key, redactKey(key))
+	}
+	var b strings.Builder
+	for {
+		i := strings.Index(s, key[:minKeyPrefix])
+		if i < 0 {
+			b.WriteString(s)
+			return b.String()
+		}
+		n := minKeyPrefix
+		for n < len(key) && i+n < len(s) && s[i+n] == key[n] {
+			n++
+		}
+		b.WriteString(s[:i])
+		b.WriteString(redactKey(key))
+		s = s[i+n:]
+	}
+}
+
+// redactError replaces the integration key in a delivery error, or its start
+// where the error cuts it off, with the key's redacted form. Transport errors
+// are *url.Error values whose URL ends in the key, and stay *url.Error values;
+// the message of any other error is redacted as a whole.
 func redactError(err error, key string) error {
-	if err == nil || key == "" || !strings.Contains(err.Error(), key) {
+	if err == nil || key == "" {
 		return err
 	}
-	if urlErr, ok := err.(*url.Error); ok && (urlErr.Err == nil || !strings.Contains(urlErr.Err.Error(), key)) {
-		return &url.Error{Op: urlErr.Op, URL: strings.ReplaceAll(urlErr.URL, key, redactKey(key)), Err: urlErr.Err}
+	msg := err.Error()
+	redacted := redactString(msg, key)
+	if redacted == msg {
+		return err
 	}
-	return errors.New(strings.ReplaceAll(err.Error(), key, redactKey(key)))
+	if urlErr, ok := err.(*url.Error); ok && (urlErr.Err == nil || redactString(urlErr.Err.Error(), key) == urlErr.Err.Error()) {
+		return &url.Error{Op: urlErr.Op, URL: redactString(urlErr.URL, key), Err: urlErr.Err}
+	}
+	return errors.New(redacted)
 }
 
 // isRetryable reports whether a delivery error is worth retrying: transport

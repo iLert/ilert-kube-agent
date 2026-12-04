@@ -3,7 +3,10 @@ package alert
 import (
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -61,12 +64,49 @@ func TestRedactError(t *testing.T) {
 		}
 	}
 
+	cutErr := fmt.Errorf(`status=403 body="... /api/v1/events/kubernetes/%s...(truncated)"`, testKey[:10])
+	if got, want := redactError(cutErr, testKey).Error(), `status=403 body="... /api/v1/events/kubernetes/***cdef...(truncated)"`; got != want {
+		t.Errorf("redactError(cut-off key) = %q, want %q", got, want)
+	}
+
 	unrelated := errors.New("timeout")
 	if got := redactError(unrelated, testKey); got != unrelated {
 		t.Errorf("redactError changed an error without the key: %v", got)
 	}
 	if redactError(nil, testKey) != nil {
 		t.Error("redactError(nil) should be nil")
+	}
+}
+
+// TestRedactErrorCutOffKey sends events through the ilert-go client to an
+// intermediary's error page that echoes the request path, padded so that
+// ilert-go's cut of the body after 512 bytes lands at every position in the key.
+func TestRedactErrorCutOffKey(t *testing.T) {
+	const eventPath = "/api/v1/events/kubernetes/"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		kept, _ := strconv.Atoi(r.URL.Query().Get("kept"))
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = fmt.Fprint(w, strings.Repeat("x", 512-len(eventPath)-kept)+r.URL.Path)
+	}))
+	defer server.Close()
+
+	for kept := 1; kept < len(testKey); kept++ {
+		eventURL := fmt.Sprintf("%s%s%s?kept=%d", server.URL, eventPath, testKey, kept)
+		_, err := getClient().CreateEvent(&ilert.CreateEventInput{
+			Event: &ilert.Event{EventType: ilert.EventTypes.Alert, Summary: "test"},
+			URL:   &eventURL,
+		})
+		if err == nil || !strings.Contains(err.Error(), eventPath+testKey[:kept]+"...(truncated)") {
+			t.Fatalf("kept=%d: want an error with the body cut after %d characters of the key, got %v", kept, kept, err)
+		}
+		got := redactError(err, testKey).Error()
+		if kept >= minKeyPrefix && strings.Contains(got, testKey[:minKeyPrefix]) {
+			t.Errorf("kept=%d: the redacted error still contains the start of the key: %s", kept, got)
+		}
+		if !strings.Contains(got, "status=403") {
+			t.Errorf("kept=%d: the redacted error lost the status: %s", kept, got)
+		}
 	}
 }
 
