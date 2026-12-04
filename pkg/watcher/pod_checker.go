@@ -17,9 +17,12 @@ var podCheckerCron *cron.Cron
 
 func startPodChecker(cfg *config.Config) {
 	podCheckerCron = cron.New()
-	podCheckerCron.AddFunc(fmt.Sprintf("@every %s", cfg.Settings.CheckInterval), func() {
+	_, err := podCheckerCron.AddFunc(fmt.Sprintf("@every %s", cfg.Settings.CheckInterval), func() {
 		checkPods(cfg)
 	})
+	if err != nil {
+		log.Error().Err(err).Str("check_interval", cfg.Settings.CheckInterval).Msg("Invalid check interval, pod resource checks will not run")
+	}
 
 	log.Info().Msg("Starting pods checker")
 	podCheckerCron.Start()
@@ -68,7 +71,7 @@ func checkPods(cfg *config.Config) {
 			log.Debug().Msg("Failed to convert object to pod, skipping")
 			continue
 		}
-		analyzePodResources(pod, cfg)
+		_ = analyzePodResources(pod, cfg) // logs its own errors
 	}
 }
 

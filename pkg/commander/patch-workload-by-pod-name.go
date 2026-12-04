@@ -25,9 +25,9 @@ func PatchResourcesByPodNameHandler(ctx *gin.Context, cfg *config.Config) {
 		ctx.PureJSON(http.StatusBadRequest, gin.H{"message": "Pod name is required"})
 		return
 	}
-	namespace := ctx.Query("namespace")
-	if namespace == "" {
-		namespace = metav1.NamespaceAll
+	namespace, ok := requireNamespace(ctx)
+	if !ok {
+		return
 	}
 	var waitTimeout int64 = 4
 	waitTimeoutQuery := ctx.Query("waitTimeout")
@@ -78,7 +78,7 @@ func PatchResourcesByPodNameHandler(ctx *gin.Context, cfg *config.Config) {
 	})
 }
 
-func setResourcesByPodName(clientset *kubernetes.Clientset, namespace, podName string, resources *Resources, waitTimeout time.Duration) (*string, error, bool) {
+func setResourcesByPodName(clientset kubernetes.Interface, namespace, podName string, resources *Resources, waitTimeout time.Duration) (*string, error, bool) {
 	workload, err, isPodNotFound := FindWorkloadByPodName(clientset, namespace, podName)
 	if err != nil {
 		log.Error().Err(err).
@@ -107,7 +107,7 @@ func setResourcesByPodName(clientset *kubernetes.Clientset, namespace, podName s
 	}
 }
 
-func setDeploymentResources(clientset *kubernetes.Clientset, namespace, deploymentName string, resources *Resources, waitTimeout time.Duration) (*string, error) {
+func setDeploymentResources(clientset kubernetes.Interface, namespace, deploymentName string, resources *Resources, waitTimeout time.Duration) (*string, error) {
 	deployment, err := clientset.AppsV1().Deployments(namespace).Get(context.TODO(), deploymentName, metav1.GetOptions{})
 	if err != nil {
 		log.Error().Err(err).
@@ -174,7 +174,7 @@ func setDeploymentResources(clientset *kubernetes.Clientset, namespace, deployme
 	return newPodName, nil
 }
 
-func setStatefulSetResources(clientset *kubernetes.Clientset, namespace, statefulSetName string, resources *Resources, waitTimeout time.Duration) (*string, error) {
+func setStatefulSetResources(clientset kubernetes.Interface, namespace, statefulSetName string, resources *Resources, waitTimeout time.Duration) (*string, error) {
 	statefulSet, err := clientset.AppsV1().StatefulSets(namespace).Get(context.TODO(), statefulSetName, metav1.GetOptions{})
 	if err != nil {
 		log.Error().Err(err).
@@ -217,7 +217,7 @@ func setStatefulSetResources(clientset *kubernetes.Clientset, namespace, statefu
 	chNewPodName := make(chan *string, 1)
 	chError := make(chan error, 1)
 	if resourcePatchCount > 0 {
-		go getNewPodNameForStatefulSet(statefulSet, statefulSet.Status.CurrentRevision, clientset, waitTimeout, chNewPodName, chError)
+		go getNewPodNameForStatefulSet(statefulSet, statefulSet.Status.UpdateRevision, clientset, waitTimeout, chNewPodName, chError)
 		newPodName = <-chNewPodName
 		err = <-chError
 	} else {
@@ -236,7 +236,7 @@ func setStatefulSetResources(clientset *kubernetes.Clientset, namespace, statefu
 	return newPodName, err
 }
 
-func setDaemonSetResources(clientset *kubernetes.Clientset, namespace, daemonSetName string, resources *Resources, waitTimeout time.Duration) (*string, error) {
+func setDaemonSetResources(clientset kubernetes.Interface, namespace, daemonSetName string, resources *Resources, waitTimeout time.Duration) (*string, error) {
 	daemonSet, err := clientset.AppsV1().DaemonSets(namespace).Get(context.TODO(), daemonSetName, metav1.GetOptions{})
 	if err != nil {
 		log.Error().Err(err).
@@ -269,7 +269,7 @@ func setDaemonSetResources(clientset *kubernetes.Clientset, namespace, daemonSet
 		return nil, fmt.Errorf("failed to marshal patches: %v", err)
 	}
 
-	_, err = clientset.AppsV1().DaemonSets(namespace).Patch(context.TODO(), daemonSetName, types.JSONPatchType, patchBytes, metav1.PatchOptions{})
+	patched, err := clientset.AppsV1().DaemonSets(namespace).Patch(context.TODO(), daemonSetName, types.JSONPatchType, patchBytes, metav1.PatchOptions{})
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +278,7 @@ func setDaemonSetResources(clientset *kubernetes.Clientset, namespace, daemonSet
 	chNewPodName := make(chan *string, 1)
 	chError := make(chan error, 1)
 	if resourcePatchCount > 0 {
-		go getNewPodNameForDaemonSet(daemonSet, clientset, waitTimeout, chNewPodName, chError)
+		go getNewPodNameForDaemonSet(patched, clientset, waitTimeout, chNewPodName, chError)
 		newPodName = <-chNewPodName
 		err = <-chError
 	} else {

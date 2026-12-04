@@ -1,9 +1,9 @@
 settings:
-  ## (REQUIRED) The iLert alert source api key
+  ## (REQUIRED) The ilert alert source API key
   ## You can provide a single API key or multiple API keys separated by commas
   ## Single API key: apiKey: "your-single-api-key-here"
   ## Multiple API keys: apiKey: "api-key-1,api-key-2,api-key-3"
-  # apiKey: <YOU-API-KEY>
+  # apiKey: <YOUR-API-KEY>
 
   ## Path to a kubeconfig. Only required if out-of-cluster.
   # kubeconfig: "~/.kube/config"
@@ -14,8 +14,8 @@ settings:
   ## The Kubernetes API server should be accessed without verifying the TLS certificate. Overrides any value in kubeconfig. Only required if out-of-cluster.
   # insecure: false
 
-  ## Namespace in which agent run.
-  namespace: kube-systems
+  ## Namespace of the leader election lease (the namespace the agent runs in).
+  namespace: kube-system
 
   ## The lease lock resource name
   electionID: ilert-kube-agent
@@ -23,7 +23,7 @@ settings:
   ## The metrics server port
   port: 9092
 
-  ## The evaluation check interval e.g. resources check
+  ## The evaluation check interval e.g. resources check (default 15s)
   checkInterval: 30s
 
   log:
@@ -40,8 +40,12 @@ alarms:
     priority: HIGH
 
   pods:
-    ## Enables all pod alarms
+    ## Enables all pod alarms (default true; this example turns them off)
     enabled: false
+
+    ## Send a resolve event on every check for each pod below its CPU/memory thresholds, whether or not it had an
+    ## alert (at most one per pod every 30 minutes). This also resolves the pod's terminate, waiting and restart alerts.
+    # sendResolveEvents: false
 
     terminate:
       ## Enables terminate pod alarms
@@ -86,11 +90,16 @@ alarms:
         threshold: 90
 
   nodes:
-    ## Enables all pod alarms
+    ## Enables all node alarms
     enabled: true
 
+    ## Send a resolve event on every check for each node below its CPU/memory thresholds, whether or not it had an
+    ## alert (at most one per node every 30 minutes).
+    # sendResolveEvents: false
+
     terminate:
-      ## Enables terminate node alarms
+      ## Enables terminate node alarms. They check the node's status.phase, which current Kubernetes versions
+      ## never set, so they do not fire.
       enabled: true
       ## The node terminate alarm alert priority
       priority: HIGH
@@ -115,12 +124,12 @@ alarms:
 
 links:
   pods:
-    ## Pods URL for the alarm-related alert. Your can use following mustache variables here: pod_namespace, pod_name, cluster_name
+    ## Pods URL for the alarm-related alert. You can use the following mustache variables here: pod_namespace, pod_name
     # - name: Metrics
     #   href: "https://grafana.example.com/d/kubernetes/kubernetes-overview?var-Node=All&var-Pod={{pod_name}}"
     # - name: Logs
     #   href: "https://grafana.example.com/explore?left=%5B%22now-1h%22,%22now%22,%22Loki%22,%7B%22expr%22:%22%7Binstance%3D%5C%22{{pod_name}}%5C%22,namespace%3D%5C%22{{pod_namespace}}%5C%22%7D%22%7D%5D"
   nodes:
-    ## Nodes URL for the alarm-related alert. Your can use following mustache variables here: node_name, cluster_name
+    ## Nodes URL for the alarm-related alert. You can use the following mustache variables here: node_name
     # - name: Metrics
     #   href: "https://grafana.example.com/d/kubernetes/kubernetes-overview?var-Node={{node_name}}"

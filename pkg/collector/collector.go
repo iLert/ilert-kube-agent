@@ -18,7 +18,7 @@ func NewCollector(storage *storage.Storage) *Collector {
 		storage: storage,
 		alertsCreatedCount: prometheus.NewDesc(
 			"ilert_alerts_created_count",
-			"The total Bigquery job runs for uptime monitor log table",
+			"Number of alert events delivered to ilert",
 			[]string{}, nil,
 		),
 	}
