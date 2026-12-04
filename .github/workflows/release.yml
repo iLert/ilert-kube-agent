@@ -17,9 +17,15 @@ concurrency:
 env:
   IMAGE: ilert/ilert-kube-agent
 
+defaults:
+  run:
+    shell: bash # with -o pipefail, so a failing command in a pipeline fails the step
+
 jobs:
   check:
     name: Check the tag
+    # Deleting a tag also sends a push event; nothing is released for it.
+    if: ${{ !github.event.deleted }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -103,6 +109,16 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # A published version is not rebuilt, for example by re-running an old release.
+      - name: Check that the version is not published yet
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if docker buildx imagetools inspect "$IMAGE:$TAG" > /dev/null 2>&1; then
+            echo "::error::$IMAGE:$TAG exists already. Release a new version instead."
+            exit 1
+          fi
 
       # Tags: <release tag>, <full commit SHA>, and latest for the highest
       # release (not for pre-releases such as v3.0.0-rc.1).
