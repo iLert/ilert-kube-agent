@@ -42,6 +42,9 @@ func (rc *cacheInterface) Init() {
 			// password is set. DisableIdentity leaves out CLIENT SETINFO.
 			Protocol:        2,
 			DisableIdentity: true,
+			// v8 ended a command at the deadline of its context (defaultTimeout);
+			// v9 does so only with this option, and otherwise after ReadTimeout (5s).
+			ContextTimeoutEnabled: true,
 		})
 		log.Debug().Msg("Redis cache initialized")
 	}
