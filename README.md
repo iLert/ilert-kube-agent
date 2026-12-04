@@ -67,7 +67,8 @@ Finished at: 2026-11-30 13:26:27 +0000 UTC
 ## Contents
 
 - [Requirements](#requirements)
-- [Install](#install): [Helm](#helm), [Terraform](#terraform), [plain manifests](#plain-manifests)
+- [Install](#install): [Helm](#helm), [Terraform](#terraform), [plain manifests](#plain-manifests),
+  [upgrading from v2](#upgrading-from-v2)
 - [Configuration](#configuration), [HTTP endpoints](#http-endpoints) and [Securing the HTTP API](#securing-the-http-api)
 - [Example](#example)
 - [Versioning](#versioning)
@@ -149,7 +150,8 @@ command-line arguments, which are visible in the Deployment.
 
 The manifests in [`deployment/standard`](deployment/standard) install the agent into `kube-system` with two
 replicas of `ilert/ilert-kube-agent:v3.0.0`, running as a non-root user with a read-only root file system. The
-agent can read pods, logs, nodes, their metrics and replica sets, and write only its leader election lease.
+agent can read pods, logs, nodes, their metrics and replica sets, create leases in `kube-system`, and update only
+its own leader election lease.
 
 1. Store the integration key in a Secret:
 
@@ -165,8 +167,32 @@ agent can read pods, logs, nodes, their metrics and replica sets, and write only
    kubectl --namespace kube-system get pods -l app=ilert-kube-agent
    ```
 
-To upgrade, change the image tag in `30-deployment.yaml` and apply again. To enable the HTTP API, see
-[Securing the HTTP API](#securing-the-http-api).
+To upgrade to a later v3 release, change the image tag in `30-deployment.yaml` and apply again. To enable the
+HTTP API, see [Securing the HTTP API](#securing-the-http-api).
+
+### Upgrading from v2
+
+The v2 manifests run the `latest` image with `imagePullPolicy: Always`. `latest` moves to v3.0.0, so their pods
+run v3.0.0 after their next restart. v3.0.0 works with the v2 manifests, but switch to the v3 manifests, which pin
+the version and narrow the permissions:
+
+1. Create the Secret as in step 1 above. The v3 manifests read the integration key from it, and their pods do not
+   start without it.
+2. If you use the HTTP API, add its key to the Secret and apply `deployment/standard/http-api`, as described in
+   [Securing the HTTP API](#securing-the-http-api). The v3 base ClusterRole no longer allows deleting pods or
+   changing workloads.
+3. Apply the manifests as in step 2 above.
+4. Delete the RoleBinding of the v2 manifests to the removed PodSecurityPolicy ClusterRole, which `kubectl apply`
+   leaves in place. It is in the namespace that was the default when you applied them, usually `default`:
+
+   ```sh
+   kubectl get rolebindings --all-namespaces --field-selector metadata.name=ilert-kube-agent-psp
+   kubectl delete rolebinding ilert-kube-agent-psp --namespace default
+   ```
+
+The Helm chart and the Terraform module set an older image tag, so `latest` does not change them; to upgrade, set
+the image tag as shown above. All changes in v3.0.0 are described in
+[pull request #24](https://github.com/iLert/ilert-kube-agent/pull/24).
 
 ## Configuration
 
@@ -271,8 +297,9 @@ pods (`400` without it).
 sets at least one of `cpuLimit`, `memoryLimit`, `cpuRequest` and `memoryRequest` (Kubernetes quantities such as
 `"500m"` or `"512Mi"`, applied to every container) and `replicas` (not for daemon sets). Request bodies are
 limited to 128 bytes (`413` above). The rollback endpoint returns the workload to its previous revision, as
-`kubectl rollout undo` does. Invalid parameters or bodies are a `400`, a missing pod is a `404`, and other
-failures are a `500`.
+`kubectl rollout undo` does. Missing or invalid parameters and bodies are a `400`, a missing pod is a `404`, and
+other failures are a `500`. The logs endpoint is lenient: a `limit` that is not a number from 10 to 500 means 100,
+and a `previous` other than `true` means the current container.
 
 ### Securing the HTTP API
 
