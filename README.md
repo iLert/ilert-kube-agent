@@ -43,10 +43,10 @@ flowchart LR
 
 ## Features
 
-- **Pod failures**: containers that terminate with `OOMKilled`, `Error`, `Evicted` and similar reasons, or wait in `CrashLoopBackOff`, `ImagePullBackOff` and similar states.
+- **Pod failures**: containers that terminate with `OOMKilled`, `Error` and similar reasons, or wait in `CrashLoopBackOff`, `ImagePullBackOff` and similar states.
 - **Restart loops**: containers whose restart count reaches a threshold.
 - **Resource pressure**: pods and nodes using more than a set share of their CPU or memory limit or capacity (with [metrics-server](https://github.com/kubernetes-sigs/metrics-server)). Node conditions such as `NotReady` are not checked.
-- **Context in every alert**: pod details, labels, the last lines of the container log, and links you configure, for example to your dashboards.
+- **Context in alerts**: pod or node details, labels, links you configure, for example to your dashboards, and for failing containers the last lines of the container log.
 - **Noise control**: one alert per pod or node, rate-limited events, and optional resolve events for pods and nodes below their CPU and memory thresholds.
 - **High availability**: run several replicas; leader election keeps one active.
 - **Optional HTTP API** for ilert's AI agent to read pods and logs, delete pods, change workload resources and roll workloads back, protected by a bearer token. Off by default; see [Securing the HTTP API](#securing-the-http-api).
@@ -110,8 +110,10 @@ Keep the release name `ilert-kube-agent`: the chart mounts its config by release
 published chart, version 2.0.1, are in the
 [chart repository](https://github.com/iLert/charts/tree/ilert-kube-agent-2.0.1/charts/ilert-kube-agent). With
 them all pod and node alarms are on and resources are checked every 30 seconds; set alarms in your values to
-change that (see the [example](#example)). The chart stores the integration key in plain text in the
-Deployment and in a ConfigMap.
+change that (see the [example](#example)), not in a copy of the chart's `values.yaml`: there,
+`alarms.pods.enabled: false` is overridden by a misindented `enabled: true` further down, and the agent ignores
+the `cpu` and `memory` blocks, which are not under `resources`. The chart stores the integration key, and the
+HTTP API key if set, in plain text in the Deployment and in a ConfigMap.
 
 To enable the HTTP API for ilert's AI agent, add `--set inClusterRoutesEnabled=true` and
 `--set config.settings.httpAuthorizationKey="<key>"`. Always set the key: without one the chart generates a new
@@ -142,9 +144,9 @@ terraform init
 terraform apply
 ```
 
-The module's inputs are documented in its
-[repository](https://github.com/iLert/terraform-kubernetes-ilert-kube-agent). It passes both keys to the agent as
-command-line arguments, which are visible in the Deployment.
+The module's inputs are described in its
+[`variables.tf`](https://github.com/iLert/terraform-kubernetes-ilert-kube-agent/blob/v1.0.0/variables.tf). It
+passes both keys to the agent as command-line arguments, which are visible in the Deployment.
 
 ### Plain manifests
 
@@ -185,8 +187,9 @@ the version and narrow the permissions:
    file, for example with `kubectl set env`, this fails because `valueFrom` "may not be specified when `value` is
    not empty". Then delete the deployment with `kubectl -n kube-system delete deployment ilert-kube-agent` and
    apply again.
-4. Delete the RoleBinding of the v2 manifests to the removed PodSecurityPolicy ClusterRole, which `kubectl apply`
-   leaves in place. It is in the namespace that was the default when you applied them, usually `default`:
+4. Delete the RoleBinding `ilert-kube-agent-psp` of the v2 manifests, which `kubectl apply` leaves in place. It
+   refers to a PodSecurityPolicy ClusterRole that the manifests never created, and it is in the namespace that was
+   the default when you applied them, usually `default`:
 
    ```sh
    kubectl get rolebindings --all-namespaces --field-selector metadata.name=ilert-kube-agent-psp
@@ -217,20 +220,20 @@ file sets them. Priorities are `HIGH` or `LOW`.
 | `settings.httpAuthorizationKey` | empty | Bearer token for the HTTP API. While empty, the API answers every request with 403. Also `HTTP_AUTHORIZATION_KEY`. |
 | `settings.kubeconfig` | empty | Path to a kubeconfig. Only needed outside the cluster; inside, the pod's service account is used. |
 | `settings.master` | empty | Address of the Kubernetes API server. Overrides the kubeconfig. Only needed outside the cluster. |
-| `settings.insecure` | `false` | Skip TLS certificate verification of the API server. |
+| `settings.insecure` | `false` | Skip TLS certificate verification of the API server. Only outside the cluster, with a kubeconfig or `settings.master` without a CA certificate; with one, as inside the cluster, the agent exits at startup. |
 | `settings.namespace` | `kube-system` | Namespace of the leader election lease. Also `NAMESPACE`; the manifests set it to the pod's namespace. |
 | `settings.electionID` | `ilert-kube-agent` | Name of the leader election lease. The RBAC rules in `deployment/standard` only allow this name. |
 | `settings.port` | `9092` | Port of the HTTP server (health check, metrics, API). |
 | `settings.checkInterval` | `15s` | How often pod and node CPU and memory usage is checked (Go duration). |
 | `settings.log.level` | `info` | `debug`, `info`, `warn`, `error` or `fatal`. Also `LOG_LEVEL`. |
 | `settings.log.json` | `false` | Write JSON logs instead of plain text. |
-| `alarms.cluster.enabled` | `true` | Alert when the API server cannot be reached or its `/healthz` is not ok. Only checked in `--run-once` mode. |
+| `alarms.cluster.enabled` | `true` | Alert when the agent cannot list nodes through the API server. Only checked in `--run-once` mode, which exits with status 1 without an alert when `/healthz` fails. |
 | `alarms.cluster.priority` | `HIGH` | Not used: cluster alerts are always sent with priority `HIGH`. |
 | `alarms.pods.enabled` | `true` | Enable all pod alarms. |
-| `alarms.pods.sendResolveEvents` | `false` | Config file only. On every check, send a resolve event for each pod whose containers are all below their CPU and memory thresholds, whether or not the pod had an alert (at most one per pod every 30 minutes). A pod has one alert key, so this also resolves its open terminate, waiting and restart alerts. |
-| `alarms.pods.terminate.enabled` | `true` | Alert when a container terminated with `Terminated`, `OOMKilled`, `Error`, `ContainerCannotRun`, `DeadlineExceeded` or `Evicted`. |
+| `alarms.pods.sendResolveEvents` | `false` | Config file only. On every check, send a resolve event for each pod whose containers are all below their CPU and memory thresholds, whether or not the pod had an alert (at most one per pod every 30 minutes, see the rate limits below). A pod has one alert key, so this also resolves its open terminate, waiting and restart alerts. |
+| `alarms.pods.terminate.enabled` | `true` | Alert when a container terminated with `Terminated`, `OOMKilled`, `Error`, `ContainerCannotRun`, `DeadlineExceeded` or `Evicted`. Kubernetes sets `Evicted` and `DeadlineExceeded` as the reason of the pod, not of its containers, which end with `Error`, so evicted pods and pods past their `activeDeadlineSeconds` alert as `Error`. |
 | `alarms.pods.terminate.priority` | `HIGH` | Priority of pod terminate alerts. |
-| `alarms.pods.terminate.excludedReasons` | empty | Config file only. Termination reasons from the list above that do not alert, for example `["Evicted"]`. |
+| `alarms.pods.terminate.excludedReasons` | empty | Config file only. Termination reasons from the list above that do not alert, for example `["OOMKilled"]`. Evicted pods cannot be excluded on their own, as their containers end with `Error`. |
 | `alarms.pods.waiting.enabled` | `true` | Alert when a container is waiting with `CrashLoopBackOff`, `ErrImagePull`, `ImagePullBackOff`, `CreateContainerConfigError`, `InvalidImageName` or `CreateContainerError`. |
 | `alarms.pods.waiting.priority` | `LOW` | Priority of pod waiting alerts. |
 | `alarms.pods.restarts.enabled` | `true` | Alert when a container's restart count reaches the threshold. |
@@ -244,8 +247,8 @@ file sets them. Priorities are `HIGH` or `LOW`.
 | `alarms.pods.resources.memory.priority` | `LOW` | Priority of pod memory alerts. |
 | `alarms.pods.resources.memory.threshold` | `90` | Percentage of the memory limit (1 to 100). |
 | `alarms.nodes.enabled` | `true` | Enable all node alarms. |
-| `alarms.nodes.sendResolveEvents` | `false` | Config file only. On every check, send a resolve event for each node below its CPU and memory thresholds, whether or not the node had an alert (at most one per node every 30 minutes). |
-| `alarms.nodes.terminate.enabled` | `true` | Alert when a node's `status.phase` is `Terminated`. Kubernetes no longer sets this field, so this alarm does not fire on current clusters. |
+| `alarms.nodes.sendResolveEvents` | `false` | Config file only. On every check, send a resolve event for each node below its CPU and memory thresholds, whether or not the node had an alert (at most one per node every 30 minutes, see the rate limits below). |
+| `alarms.nodes.terminate.enabled` | `true` | Alert when a node's `status.phase` is `Terminated`. Kubernetes never sets this deprecated field, so this alarm does not fire. |
 | `alarms.nodes.terminate.priority` | `HIGH` | Priority of node terminate alerts. |
 | `alarms.nodes.resources.enabled` | `true` | Enable node CPU and memory alarms (needs metrics-server). |
 | `alarms.nodes.resources.cpu.enabled` | `true` | Alert when a node's CPU usage reaches the threshold of its capacity. |
@@ -272,7 +275,8 @@ election and no HTTP server; the exit status is 1 when the cluster check fails o
 delivered), `--version`, `--help`.
 
 Each pod or node alert uses the pod (`<namespace>/<name>`) or node name as its alert key. The agent sends at most
-one alert event per alert key and API key per minute, and at most one resolve event per 30 minutes.
+one alert event per alert key and API key per minute, and at most one resolve event per 30 minutes. An alert
+event lifts the resolve limit, so the next check after an alert can resolve it.
 
 ### HTTP endpoints
 
@@ -291,18 +295,20 @@ pods (`400` without it).
 | --- | --- | --- |
 | `GET /api/pods` | `namespace` (optional; all namespaces without it) | Name, namespace, phase and container states of each pod. |
 | `GET /api/pods/{name}` | `namespace` | The pod object. |
-| `GET /api/pods/{name}/logs` | `namespace`, `limit` (lines, 10 to 500, default 100), `previous=true` (the previous container) | The last log lines, as text. |
+| `GET /api/pods/{name}/logs` | `namespace`, `limit` (lines, 10 to 500, default 100), `previous=true` (the previous container) | The last log lines, as text. Only for pods with one container: there is no container parameter, and for other pods the endpoint answers `500`. |
 | `DELETE /api/pods/{name}` | `namespace`, `gracePeriodSeconds`, `propagationPolicy` (`Orphan`, `Background` or `Foreground`) | `{}` |
 | `PATCH /api/workloads/{name}` | `namespace`, `waitTimeout` (seconds to wait for a new pod, 0 to 10, default 4) | `{"newPodName": ...}`: a pod with the new resources, possibly still starting (with only `replicas` changed, an existing pod), or `null` if there was none in time. |
 | `PATCH /api/workloads/{name}/rollback` | `namespace`, `waitTimeout` | `{"newPodName": ...}`: a pod of the revision rolled back to, or `null` as above. |
 
 `PATCH /api/workloads/{name}` changes the deployment, stateful set or daemon set that owns the pod. Its JSON body sets
-at least one of `cpuLimit`, `memoryLimit`, `cpuRequest` and `memoryRequest` (Kubernetes quantities such as `"500m"` or
-`"512Mi"`, applied to every container) and `replicas` (not for daemon sets). Request bodies are limited to 128 bytes
-(`413` above). The rollback endpoint returns the workload to its previous revision, the one `kubectl rollout undo`
-picks; unlike kubectl, it also changes a paused deployment, which rolls back when it is resumed. A `null` `newPodName`
-does not mean that the change failed: stateful sets, and daemon sets without `maxSurge`, start a new pod only after
-the old one has terminated, which can take longer than `waitTimeout`. Missing or malformed parameters and bodies are a
+at least one of `cpuLimit`, `memoryLimit`, `cpuRequest`, `memoryRequest` (Kubernetes quantities such as `"500m"` or
+`"512Mi"`, applied to every container) and `replicas`. Daemon sets ignore `replicas`, and a body with only
+`replicas` fails for them with `500`. Request bodies are limited to 128 bytes (`413` above). The rollback endpoint
+returns the workload to its previous revision, the one `kubectl rollout undo` picks; unlike kubectl, it also changes a
+paused deployment, which rolls back when it is resumed. A `null` `newPodName` does not mean that the change failed:
+stateful sets, daemon sets without `maxSurge`, and deployments with the `Recreate` strategy start a new pod only after
+the old one has terminated, which can take longer than `waitTimeout`, and with the `OnDelete` update strategy,
+stateful sets and daemon sets replace a pod only when it is deleted. Missing or malformed parameters and bodies are a
 `400`, a missing pod is a `404`, and other failures, including values that Kubernetes rejects, such as an invalid
 quantity, are a `500`. The logs endpoint is lenient: a `limit` that is not a number from 10 to 500 means 100, and a
 `previous` other than `true` means the current container.
@@ -315,15 +321,41 @@ replica count of deployments, stateful sets and daemon sets, and roll them back.
 credentials, and only enable the API if you use ilert's AI agent.
 
 - **Key**: generate a long random key, for example with `openssl rand -hex 32`, and keep it in a Secret. With
-  the plain manifests, add it to the Secret as `http-authorization-key`, uncomment `HTTP_AUTHORIZATION_KEY` in
-  `30-deployment.yaml`, and apply the extra permissions the API needs with
-  `kubectl apply -f deployment/standard/http-api`.
+  the plain manifests, add it to the Secret as `http-authorization-key`:
+
+  ```sh
+  kubectl --namespace kube-system patch secret ilert-kube-agent --type merge \
+    -p '{"stringData":{"http-authorization-key":"<key>"}}'
+  ```
+
+  Then uncomment `HTTP_AUTHORIZATION_KEY` in `30-deployment.yaml`, and apply it together with the extra
+  permissions the API needs: `kubectl apply -f deployment/standard -f deployment/standard/http-api`.
 - **TLS and exposure**: ilert's AI agent connects to an HTTPS URL that you register in ilert. The agent itself
   serves plain HTTP, so expose it only through an ingress or load balancer that terminates TLS, and route only
-  `/api/` paths so that `/metrics` stays internal.
+  `/api/` paths so that `/metrics` stays internal. The Terraform module creates a Service you can use for this.
+  The plain manifests have none, and the Service of the Helm chart 2.0.1 reaches no pod, because it targets the
+  port name `http` and the pod's port is named `http-metrics`. In those cases, point the ingress at a Service
+  such as:
+
+  ```yaml
+  apiVersion: v1
+  kind: Service
+  metadata:
+    name: ilert-kube-agent-api
+    namespace: kube-system
+  spec:
+    selector:
+      app: ilert-kube-agent
+    ports:
+      - name: http
+        port: 9092
+        targetPort: 9092
+  ```
+
 - **Restricting sources**: limit client IP addresses at the ingress if you can (ilert support can tell you
   whether fixed source addresses are available), and allow traffic to the agent's port only from the ingress
-  controller, and from Prometheus if it scrapes the agent, with a NetworkPolicy such as:
+  controller, and from Prometheus if it scrapes the agent, with a NetworkPolicy such as the following. Traffic
+  from the pod's own node, such as the kubelet's probes, is always allowed.
 
   ```yaml
   apiVersion: networking.k8s.io/v1
@@ -341,6 +373,9 @@ credentials, and only enable the API if you use ilert's AI agent.
           - namespaceSelector:
               matchLabels:
                 kubernetes.io/metadata.name: ingress-nginx # your ingress controller's namespace
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: monitoring # Prometheus' namespace; remove if nothing scrapes the agent
         ports:
           - port: 9092
   ```
@@ -354,7 +389,7 @@ back any workload fails.
 
 ## Example
 
-Helm values that enable all pod and node alarms, skip evicted pods and add a log link to pod alerts:
+Helm values that enable all pod and node alarms and add a log link to pod alerts:
 
 ```yaml
 # values.yaml
@@ -367,8 +402,6 @@ config:
   alarms:
     pods:
       enabled: true
-      terminate:
-        excludedReasons: ["Evicted"]
       resources:
         enabled: true
         cpu:
@@ -400,8 +433,8 @@ The same settings work without Helm as a config file: put the contents of the `c
 Releases follow [semantic versioning](https://semver.org/). Each release is a `vMAJOR.MINOR.PATCH` git tag with
 release notes on the [releases page](https://github.com/iLert/ilert-kube-agent/releases). Images are on
 [Docker Hub](https://hub.docker.com/r/ilert/ilert-kube-agent) as `ilert/ilert-kube-agent`, tagged with the
-release tag (for example `v3.0.0`), the full commit SHA, and `latest` for the newest release that is not a
-pre-release.
+release tag (for example `v3.0.0`), the full commit SHA, and `latest` for the highest version that is not a
+pre-release, so a fix released for an older version does not move `latest`.
 
 Pin a release tag rather than `latest`, or pin the digest as well:
 `ilert/ilert-kube-agent:v3.0.0@sha256:<digest>`. Images from v3.0.0 on carry SLSA provenance and an SBOM; view
