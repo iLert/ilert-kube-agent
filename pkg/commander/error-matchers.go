@@ -2,7 +2,11 @@ package commander
 
 import "regexp"
 
-var ErrorMatchers errorMatchers
+// ErrorMatchers needs no setup: --run-once looks up the workloads of pods
+// without setting up the HTTP API.
+var ErrorMatchers = errorMatchers{
+	PodNotFound: regexp.MustCompile(`^pods "[^"]*" not found$`), // pods "web-s" not found
+}
 
 const (
 	ErrorPodNotFound = "Pod not found"
@@ -10,13 +14,4 @@ const (
 
 type errorMatchers struct {
 	PodNotFound *regexp.Regexp
-}
-
-func (matchers *errorMatchers) Init() error {
-	var err error
-	matchers.PodNotFound, err = regexp.Compile(`^pods "[^"]*" not found$`) // pods "web-s" not found
-	if err != nil {
-		return err
-	}
-	return nil
 }
