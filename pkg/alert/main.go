@@ -28,8 +28,7 @@ var (
 	failedDeliveries atomic.Int64
 )
 
-// Delivery attempts per event and API key: the first one and up to four
-// retries, as the ilert-go client does by default.
+// The first attempt and four retries, as ilert-go does by default.
 const deliveryAttempts = 5
 
 const alertEventRateLimitPerMinute = 1
@@ -39,10 +38,8 @@ func getClient() *ilert.Client {
 	ilertClientOnce.Do(func() {
 		ilertClient = ilert.NewClient(
 			ilert.WithUserAgent(fmt.Sprintf("ilert-kube-agent/%s", shared.Version)),
-			// The event URL contains the integration key. resty logs the URL of
-			// every failed attempt it retries, and ilert-go's debug tracing
-			// (ILERT_DEBUG) prints it as well, so both are off and CreateEvent
-			// retries itself, logging redacted errors.
+			// resty and ILERT_DEBUG would log the event URL, which contains the integration
+			// key, so both are off and CreateEvent retries itself, logging redacted errors.
 			ilert.WithRetry(0, 0, 0),
 			ilert.WithDebug(false),
 		)
@@ -50,14 +47,11 @@ func getClient() *ilert.Client {
 	return ilertClient
 }
 
-// FailedDeliveries returns how many alert events could not be delivered to an
-// API key since the agent started.
+// FailedDeliveries counts the alert events that could not be delivered since the agent started.
 func FailedDeliveries() int64 {
 	return failedDeliveries.Load()
 }
 
-// redactKey shortens an integration key for logs to its last characters,
-// enough to tell keys apart without exposing the key itself.
 func redactKey(key string) string {
 	const visible = 4
 	if len(key) <= visible*3 {
@@ -66,21 +60,16 @@ func redactKey(key string) string {
 	return "***" + key[len(key)-visible:]
 }
 
-// keyID identifies an integration key in rate limit keys, which are logged and
-// can be stored in Redis, by a short SHA-256 of the key.
+// Rate limit keys are logged and can be stored in Redis, so they hold a hash of the key.
 func keyID(key string) string {
 	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-// minKeyPrefix is the length from which the start of an integration key is
-// redacted where the rest of the key is missing.
 const minKeyPrefix = 4
 
-// redactString replaces the integration key in s with its redacted form, and
-// so every run of at least minKeyPrefix characters that matches the start of
-// the key: ilert-go cuts the response body in an error message after 512
-// bytes, so an error page that echoes the event URL can end inside the key.
+// ilert-go cuts the response body in an error after 512 bytes, so an error page that echoes
+// the event URL can end inside the key: any run of minKeyPrefix or more of its first characters is redacted.
 func redactString(s, key string) string {
 	if len(key) < minKeyPrefix {
 		return strings.ReplaceAll(s, key, redactKey(key))
@@ -102,10 +91,7 @@ func redactString(s, key string) string {
 	}
 }
 
-// redactError replaces the integration key in a delivery error, or its start
-// where the error cuts it off, with the key's redacted form. Transport errors
-// are *url.Error values whose URL ends in the key, and stay *url.Error values;
-// the message of any other error is redacted as a whole.
+// A *url.Error stays a *url.Error, which isRetryable relies on.
 func redactError(err error, key string) error {
 	if err == nil || key == "" {
 		return err
@@ -121,16 +107,12 @@ func redactError(err error, key string) error {
 	return errors.New(redacted)
 }
 
-// isRetryable reports whether a delivery error is worth retrying: transport
-// errors, and the responses ilert-go classifies as transient (429, 5xx,
-// 409/423/425 and blocks by an intermediary).
 func isRetryable(err error) bool {
 	var urlErr *url.Error
 	var retryableErr *ilert.RetryableAPIError
 	return errors.As(err, &urlErr) || errors.As(err, &retryableErr)
 }
 
-// retryWait is the pause before the given retry: 1s, 2s, 4s, then 5s.
 func retryWait(retry int) time.Duration {
 	wait := time.Second << (retry - 1)
 	if wait > 5*time.Second || wait <= 0 {
@@ -139,8 +121,7 @@ func retryWait(retry int) time.Duration {
 	return wait
 }
 
-// deliver sends the event to one API key, retrying transient failures. The
-// returned error is redacted.
+// The returned error is redacted.
 func deliver(event *ilert.Event, apiKey string) error {
 	input := &ilert.CreateEventInput{
 		Event: event,

@@ -111,11 +111,8 @@ func getNewPodNameForDeployment(deployment *v1.Deployment, currentRS *v1.Replica
 	chError <- errors.New("timeout before a new replica is found")
 }
 
-// getNewPodNameForStatefulSet sends the name of a pod, in any phase, of the
-// stateful set's update revision once it differs from previousUpdateRevision,
-// the update revision before the patch. The current revision is no measure:
-// while a rollout is in progress it is older than the update revision, whose
-// pods would then be taken for new ones.
+// A new pod has an update revision other than previousUpdateRevision, the one before the patch. The
+// current revision is no measure: during a rollout, pods of previousUpdateRevision differ from it too.
 func getNewPodNameForStatefulSet(statefulSet *v1.StatefulSet, previousUpdateRevision string, clientset kubernetes.Interface, timeout time.Duration, chPodName chan *string, chError chan error) {
 	for start := time.Now(); start.Add(timeout).After(time.Now()); {
 		statefulSet, err := clientset.AppsV1().StatefulSets(statefulSet.Namespace).Get(context.TODO(), statefulSet.Name, metav1.GetOptions{})
@@ -217,12 +214,8 @@ func getRunningPodNameForStatefulSet(statefulSet *v1.StatefulSet, currentRevisio
 
 }
 
-// getNewPodNameForDaemonSet sends the name of a pod, in any phase, that runs
-// the pod template of patched, the daemon set as the patch returned it. The
-// pods of the previous template keep running until the controller replaces
-// them, so a new pod is recognized by the controller-revision-hash label of
-// the newest controller revision. The controller records that revision before
-// it marks the patched generation as observed.
+// Old pods keep running until the controller replaces them, so a new pod is recognized by the hash
+// of the newest controller revision, which the controller records before it observes the generation.
 func getNewPodNameForDaemonSet(patched *v1.DaemonSet, clientset kubernetes.Interface, timeout time.Duration, chPodName chan *string, chError chan error) {
 	selector, err := metav1.LabelSelectorAsSelector(patched.Spec.Selector)
 	if err != nil {
@@ -281,9 +274,6 @@ func getNewPodNameForDaemonSet(patched *v1.DaemonSet, clientset kubernetes.Inter
 	chError <- errors.New("timeout before a new daemonset pod is found")
 }
 
-// latestControllerRevision returns the controller revision of owner with the
-// highest revision, which holds its current pod template, or nil if there is
-// none.
 func latestControllerRevision(items []v1.ControllerRevision, owner metav1.Object) *v1.ControllerRevision {
 	var latest *v1.ControllerRevision
 	for i := range items {
@@ -294,8 +284,6 @@ func latestControllerRevision(items []v1.ControllerRevision, owner metav1.Object
 	return latest
 }
 
-// podOfRevision returns a pod of owner that has the controller-revision-hash
-// hash and is not being deleted, or nil if there is none.
 func podOfRevision(pods []corev1.Pod, owner metav1.Object, hash string) *corev1.Pod {
 	if hash == "" {
 		return nil

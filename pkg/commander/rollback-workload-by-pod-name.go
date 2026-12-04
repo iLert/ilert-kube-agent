@@ -111,8 +111,7 @@ func rollbackDeployment(clientset kubernetes.Interface, namespace, deploymentNam
 		return nil, fmt.Errorf("failed to list replica sets: %v", err)
 	}
 
-	// The previous replica set has the highest revision below the current one,
-	// as with kubectl rollout undo.
+	// The highest revision below the current one, as with kubectl rollout undo.
 	var ownedRS []*appsv1.ReplicaSet
 	var revisions []int64
 	for i := range rsList.Items {
@@ -133,8 +132,7 @@ func rollbackDeployment(clientset kubernetes.Interface, namespace, deploymentNam
 		return nil, fmt.Errorf("no previous replica set found for rollback")
 	}
 
-	// Replace the pod template with the previous one, without the
-	// pod-template-hash label the deployment controller adds to replica sets.
+	// Without the pod-template-hash label the deployment controller adds to replica sets.
 	template := ownedRS[previous].Spec.Template.DeepCopy()
 	delete(template.Labels, appsv1.DefaultDeploymentUniqueLabelKey)
 	rollbackPatch := []map[string]interface{}{
@@ -203,8 +201,7 @@ func rollbackStatefulSet(clientset kubernetes.Interface, namespace, statefulSetN
 		return nil, fmt.Errorf("no previous revision found for rollback")
 	}
 
-	// A controller revision stores the pod template as a strategic merge patch,
-	// which is applied as is, as with kubectl rollout undo.
+	// The revision's data is a strategic merge patch of the pod template, applied as is (kubectl rollout undo).
 	_, err = clientset.AppsV1().StatefulSets(namespace).Patch(context.TODO(), statefulSetName, types.StrategicMergePatchType, previousRevision.Data.Raw, metav1.PatchOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("failed to rollback statefulset: %v", err)
@@ -251,8 +248,7 @@ func rollbackDaemonSet(clientset kubernetes.Interface, namespace, daemonSetName 
 		return nil, fmt.Errorf("no previous revision found for rollback")
 	}
 
-	// A controller revision stores the pod template as a strategic merge patch,
-	// which is applied as is, as with kubectl rollout undo.
+	// The revision's data is a strategic merge patch of the pod template, applied as is (kubectl rollout undo).
 	patched, err := clientset.AppsV1().DaemonSets(namespace).Patch(context.TODO(), daemonSetName, types.StrategicMergePatchType, previousRevision.Data.Raw, metav1.PatchOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("failed to rollback daemonset: %v", err)
@@ -278,8 +274,7 @@ func rollbackDaemonSet(clientset kubernetes.Interface, namespace, daemonSetName 
 
 const deploymentRevisionAnnotation = "deployment.kubernetes.io/revision"
 
-// previousRevision returns the index of the highest revision below the highest
-// one, which is the current revision, or -1 if there is none.
+// The highest revision is the current one; returns -1 if there is no earlier one.
 func previousRevision(revisions []int64) int {
 	var current int64 = -1
 	for _, revision := range revisions {
@@ -294,8 +289,6 @@ func previousRevision(revisions []int64) int {
 	return previous
 }
 
-// findPreviousControllerRevision returns the controller revision of owner with
-// the highest revision below the current one, or nil if there is none.
 func findPreviousControllerRevision(items []appsv1.ControllerRevision, owner metav1.Object) *appsv1.ControllerRevision {
 	var owned []*appsv1.ControllerRevision
 	var revisions []int64

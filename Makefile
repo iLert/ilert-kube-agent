@@ -1,7 +1,6 @@
 SERVICE_NAME := ilert-kube-agent
 PROJECT_PACKAGE := github.com/iLert/ilert-kube-agent
 
-# Release builds pass VERSION=<tag>; otherwise it is derived from git.
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X $(PROJECT_PACKAGE).Version=$(VERSION)
 
@@ -24,7 +23,6 @@ run:
 test:
 	go test -race ./...
 
-# Needs golangci-lint v2 (CI uses v2.15.0): https://golangci-lint.run/docs/welcome/install/
 lint:
 	golangci-lint run
 

@@ -6,8 +6,6 @@ import (
 	"time"
 )
 
-// Without REDIS_ENABLED the cache is the in-memory LRU, which holds the
-// per-alert-key rate limit counters.
 func TestInMemoryCache(t *testing.T) {
 	t.Setenv("REDIS_ENABLED", "")
 	var c cacheInterface
@@ -51,8 +49,7 @@ func TestInMemoryCache(t *testing.T) {
 	}
 }
 
-// A Redis that accepts connections but never answers must not hold up an
-// alert: each cache call ends at defaultTimeout, as with go-redis v8.
+// A Redis that never answers must not hold up an alert for longer than defaultTimeout.
 func TestRedisCallEndsAtTimeout(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

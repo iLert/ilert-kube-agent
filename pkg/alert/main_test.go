@@ -78,9 +78,8 @@ func TestRedactError(t *testing.T) {
 	}
 }
 
-// TestRedactErrorCutOffKey sends events through the ilert-go client to an
-// intermediary's error page that echoes the request path, padded so that
-// ilert-go's cut of the body after 512 bytes lands at every position in the key.
+// An error page that echoes the request path, padded so that ilert-go's cut of the body
+// after 512 bytes lands at every position in the key.
 func TestRedactErrorCutOffKey(t *testing.T) {
 	const eventPath = "/api/v1/events/kubernetes/"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

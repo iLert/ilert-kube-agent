@@ -2,10 +2,9 @@ package commander
 
 import "regexp"
 
-// ErrorMatchers needs no setup: --run-once looks up the workloads of pods
-// without setting up the HTTP API.
+// Set here and not in the HTTP API setup: --run-once uses it without the HTTP API.
 var ErrorMatchers = errorMatchers{
-	PodNotFound: regexp.MustCompile(`^pods "[^"]*" not found$`), // pods "web-s" not found
+	PodNotFound: regexp.MustCompile(`^pods "[^"]*" not found$`),
 }
 
 const (

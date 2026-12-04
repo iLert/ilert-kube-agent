@@ -10,8 +10,6 @@ import (
 	"github.com/iLert/ilert-kube-agent/pkg/config"
 )
 
-// The endpoints that address a pod by name need its namespace. They answer
-// 400 before calling the Kubernetes API.
 func TestNamespaceRequired(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	cfg := &config.Config{}

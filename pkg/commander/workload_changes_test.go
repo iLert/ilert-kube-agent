@@ -19,11 +19,8 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 )
 
-// These tests run the rollbacks and resources changes against client-go's fake
-// clientset. The fake has no controllers, so each test simulates the one that
-// reacts to the agent's patch. It acts after controllerDelay, so that the
-// agent's first look at the workload sees it unchanged, as it usually does in
-// a cluster.
+// The fake clientset has no controllers, so each test simulates the one that reacts to the patch,
+// after controllerDelay, so that the agent first sees the workload unchanged, as in a cluster.
 
 const testNamespace = "default"
 
@@ -53,9 +50,6 @@ func testPod(name, app string, labels map[string]string, owner []metav1.OwnerRef
 	}
 }
 
-// controllerRevision returns a revision of a stateful set or daemon set, whose
-// data is the pod template as a strategic merge patch, as the controllers
-// store it.
 func controllerRevision(t *testing.T, kind, owner string, uid types.UID, revision int64, hash string, template corev1.PodTemplateSpec) *appsv1.ControllerRevision {
 	t.Helper()
 	raw, err := json.Marshal(template)
@@ -83,10 +77,8 @@ func controllerRevision(t *testing.T, kind, owner string, uid types.UID, revisio
 	}
 }
 
-// afterPatch makes the fake API server raise the generation of a patched
-// object of resource, as the real one does when the spec changes, and runs
-// controller with a copy of the patched object, after controllerDelay. The
-// returned function waits for controller to return.
+// afterPatch raises the generation of a patched object, as the API server does, and runs controller
+// with a copy of it after controllerDelay. The returned function waits for controller to return.
 func afterPatch(t *testing.T, clientset *fake.Clientset, resource string, controller func(patched runtime.Object)) (wait func()) {
 	t.Helper()
 	var wg sync.WaitGroup
@@ -160,7 +152,6 @@ func TestRollbackDeployment(t *testing.T) {
 				if paused {
 					return // the deployment controller does not roll out a paused deployment
 				}
-				// The controller scales up the replica set of revision 2 again.
 				pod := testPod("web-2-bbbbb", "web", map[string]string{appsv1.DefaultDeploymentUniqueLabelKey: "hash2"}, ownedBy("ReplicaSet", "web-2", "web-2-uid"), corev1.PodPending)
 				if _, err := clientset.CoreV1().Pods(testNamespace).Create(context.TODO(), pod, metav1.CreateOptions{}); err != nil {
 					t.Error(err)
@@ -196,8 +187,7 @@ func TestRollbackDeployment(t *testing.T) {
 	}
 }
 
-// A rollback during a stuck rollout: web-1 runs revision 3 and crash-loops,
-// web-0 still runs revision 2, the stateful set's current revision.
+// A rollback during a stuck rollout: web-1 runs revision 3 and crash-loops, web-0 still runs revision 2.
 func TestRollbackStatefulSet(t *testing.T) {
 	statefulSet := &appsv1.StatefulSet{
 		ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: testNamespace, UID: "web-uid", Generation: 3},
@@ -247,17 +237,13 @@ func TestRollbackStatefulSet(t *testing.T) {
 
 func TestDaemonSetNewPodName(t *testing.T) {
 	tests := []struct {
-		name string
-		// change rolls back or changes the resources of the daemon set agent.
+		name   string
 		change func(clientset *fake.Clientset, waitTimeout time.Duration) (*string, error)
-		// The controller records the new template either by making revision 2,
-		// whose template it is again, the newest, or in a new revision 4.
+		// Whether the controller makes revision 2, whose template it is again, the newest, or adds revision 4.
 		reusesRevision2 bool
-		// startsPod is whether the controller starts a pod of the new revision
-		// within waitTimeout.
-		startsPod   bool
-		waitTimeout time.Duration
-		want        *string
+		startsPod       bool
+		waitTimeout     time.Duration
+		want            *string
 	}{
 		{
 			name: "rollback",
@@ -333,8 +319,7 @@ func TestDaemonSetNewPodName(t *testing.T) {
 						return
 					}
 				}
-				// The controller records the revision before it marks the
-				// generation as observed.
+				// The controller records the revision before it observes the generation.
 				updated := patched.(*appsv1.DaemonSet)
 				updated.Status.ObservedGeneration = updated.Generation
 				if _, err := clientset.AppsV1().DaemonSets(testNamespace).Update(ctx, updated, metav1.UpdateOptions{}); err != nil {
@@ -370,7 +355,6 @@ func TestDaemonSetNewPodName(t *testing.T) {
 	}
 }
 
-// describeTemplate gives the labels and images of a pod template.
 func describeTemplate(template corev1.PodTemplateSpec) string {
 	var images []string
 	for _, container := range template.Spec.Containers {

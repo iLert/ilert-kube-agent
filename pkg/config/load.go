@@ -102,9 +102,8 @@ func (cfg *Config) Load() {
 	cfg.initializeClients()
 }
 
-// linksFromEnv turns ILERT_LINKS_PODS_<NAME>=<href> and
-// ILERT_LINKS_NODES_<NAME>=<href> entries of environ into links. The link
-// text is <NAME> with underscores as spaces, in title case.
+// ILERT_LINKS_PODS_<NAME>=<href> and ILERT_LINKS_NODES_<NAME>=<href>; the link text is
+// <NAME> with underscores as spaces, in title case.
 func linksFromEnv(environ []string) (pods, nodes []ConfigLinksSetting) {
 	title := cases.Title(language.Und)
 	for _, e := range environ {

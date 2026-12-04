@@ -14,9 +14,6 @@ import (
 	"k8s.io/client-go/rest"
 )
 
-// --run-once looks up the workloads of pods without setting up the HTTP API.
-// A pod that is gone by then is reported as not found, and other errors as
-// they are.
 func TestFindWorkloadByPodNameWithoutSetup(t *testing.T) {
 	for _, status := range []metav1.Status{
 		apierrors.NewNotFound(corev1.Resource("pods"), "web-s").Status(),

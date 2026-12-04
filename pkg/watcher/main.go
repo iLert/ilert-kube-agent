@@ -113,8 +113,7 @@ func RunOnce(cfg *config.Config) {
 		}
 	}
 
-	// Exit non-zero when an alert could not be delivered, so a CronJob or
-	// script running the agent once sees the failure.
+	// Non-zero when an alert could not be delivered, so a CronJob sees the failure.
 	if failed := alert.FailedDeliveries(); failed > 0 {
 		log.Fatal().Int64("failed_deliveries", failed).Msg("Watcher finished, but some alert events could not be delivered")
 	}

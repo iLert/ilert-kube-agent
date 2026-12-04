@@ -2,9 +2,6 @@ package memory
 
 import "testing"
 
-// Without a memory limit, as with the Helm chart's defaults, the monitor must
-// not report pressure: under critical pressure the pod and node resource
-// checks are skipped.
 func TestMonitorWithoutLimit(t *testing.T) {
 	m := NewMonitor(0)
 	if m.enabled {

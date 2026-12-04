@@ -1,8 +1,6 @@
 ---
-# What the agent needs to watch pods and nodes and to build alerts: pod and
-# node status, the last log lines of a failing container, CPU and memory usage
-# from metrics-server, and the replica set that links a pod to its deployment
-# for the alert labels. The HTTP API needs more: see http-api/.
+# Pods, nodes, container logs, metrics-server usage, and the replica sets that link
+# pods to deployments for the alert labels. The HTTP API needs more: see http-api/.
 kind: ClusterRole
 apiVersion: rbac.authorization.k8s.io/v1
 metadata:
@@ -60,8 +58,7 @@ roleRef:
   name: ilert-kube-agent
   apiGroup: rbac.authorization.k8s.io
 ---
-# Leader election with the lease named after settings.electionID in the
-# agent's namespace. Kubernetes cannot limit create to a resource name.
+# Leader election lease (settings.electionID). create cannot be limited to a resource name.
 kind: Role
 apiVersion: rbac.authorization.k8s.io/v1
 metadata:

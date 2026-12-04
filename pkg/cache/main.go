@@ -36,14 +36,10 @@ func (rc *cacheInterface) Init() {
 			Addr:     fmt.Sprintf("%s:%s", redisHost, redisPort),
 			Password: redisPassword,
 			DB:       0,
-			// RESP2, as with the go-redis v8 client this replaced. v9 sends
-			// HELLO 2 on each new connection; if the server answers with an
-			// error, as Redis before 6.0 does, it continues with AUTH when a
-			// password is set. DisableIdentity leaves out CLIENT SETINFO.
+			// RESP2 without CLIENT SETINFO, as go-redis v8 spoke, so Redis before 6.0 keeps working.
 			Protocol:        2,
 			DisableIdentity: true,
-			// v8 ended a command at the deadline of its context (defaultTimeout);
-			// v9 does so only with this option, and otherwise after ReadTimeout (5s).
+			// Without it, v9 ignores the context deadline (defaultTimeout) and waits up to ReadTimeout (5s).
 			ContextTimeoutEnabled: true,
 		})
 		log.Debug().Msg("Redis cache initialized")

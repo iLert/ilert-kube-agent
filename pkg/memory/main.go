@@ -244,8 +244,8 @@ func GetMemoryLimitMB() uint64 {
 		return limit
 	}
 
-	// A limit derived from the memory in use at startup was soon exceeded by
-	// normal growth, and the pod and node resource checks were then skipped.
+	// Not derived from the usage at startup: normal growth soon exceeded such a limit,
+	// and the pod and node resource checks were then skipped.
 	log.Info().Msg("No memory limit found: the agent does not monitor its memory use")
 	return 0
 }

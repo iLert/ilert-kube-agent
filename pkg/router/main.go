@@ -21,8 +21,6 @@ func Setup(srg *storage.Storage, cfg *config.Config) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
 	router.Use(logger.SetLogger(
-		// Log requests through the application logger (format, level and
-		// fields set by logger.Init), as gin-contrib/logger v0 did by default.
 		logger.WithLogger(func(_ *gin.Context, _ zerolog.Logger) zerolog.Logger {
 			return log.Logger
 		}),

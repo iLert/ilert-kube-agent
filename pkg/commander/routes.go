@@ -32,9 +32,7 @@ func AuthorizedHandler(cfg *config.Config, handler func(*gin.Context, *config.Co
 	}
 }
 
-// requireNamespace returns the namespace query parameter. Without one it answers
-// 400 and returns false: pods and workloads are looked up by name, which is
-// only unique within a namespace.
+// Pods and workloads are looked up by name, which is only unique within a namespace.
 func requireNamespace(ctx *gin.Context) (string, bool) {
 	namespace := ctx.Query("namespace")
 	if namespace == "" {

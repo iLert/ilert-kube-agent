@@ -1,10 +1,6 @@
 ---
-# Only needed with the HTTP API, that is with HTTP_AUTHORIZATION_KEY set:
-# deleting pods, changing the resources and replicas of the deployment,
-# stateful set or daemon set that owns a pod, and rolling it back. Without
-# these rules the API can still list pods and read pods and logs.
-#
-#   kubectl apply -f deployment/standard/http-api
+# Only needed with the HTTP API (HTTP_AUTHORIZATION_KEY set), to delete pods and to change,
+# scale and roll back the workload that owns a pod: kubectl apply -f deployment/standard/http-api
 kind: ClusterRole
 apiVersion: rbac.authorization.k8s.io/v1
 metadata:
