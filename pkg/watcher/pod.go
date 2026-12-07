@@ -76,7 +76,7 @@ func getPodLogs(kubeClient *kubernetes.Clientset, pod *api.Pod, container string
 	if err != nil {
 		return nil
 	}
-	defer podLogs.Close()
+	defer func() { _ = podLogs.Close() }()
 
 	var eventLogs []ilert.EventLog
 	scanner := bufio.NewScanner(podLogs)
@@ -289,7 +289,7 @@ func analyzePodResources(pod *api.Pod, cfg *config.Config) error {
 				Str("namespace", pod.GetNamespace()).
 				Str("container", container.Name).
 				Msg("Could not find container for metrics data")
-			return errors.New("Could not find container for metrics data")
+			return errors.New("could not find container for metrics data")
 		}
 		var memoryUsage int64
 		var cpuUsage, cpuLimit float64

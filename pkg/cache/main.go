@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/go-redis/redis/v8"
 	"github.com/iLert/ilert-kube-agent/pkg/utils"
-	ccache "github.com/karlseguin/ccache/v2"
+	ccache "github.com/karlseguin/ccache/v3"
+	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
 )
 
@@ -23,7 +23,7 @@ type cacheInterface struct {
 
 type cacheClientInterface struct {
 	Client    *redis.Client
-	lruClient *ccache.Cache
+	lruClient *ccache.Cache[any]
 }
 
 func (rc *cacheInterface) Init() {
@@ -36,10 +36,15 @@ func (rc *cacheInterface) Init() {
 			Addr:     fmt.Sprintf("%s:%s", redisHost, redisPort),
 			Password: redisPassword,
 			DB:       0,
+			// RESP2 without CLIENT SETINFO, as go-redis v8 spoke, so Redis before 6.0 keeps working.
+			Protocol:        2,
+			DisableIdentity: true,
+			// Without it, v9 ignores the context deadline (defaultTimeout) and waits up to ReadTimeout (5s).
+			ContextTimeoutEnabled: true,
 		})
 		log.Debug().Msg("Redis cache initialized")
 	}
-	rc.Events.lruClient = ccache.New(ccache.Configure().MaxSize(5000).ItemsToPrune(500))
+	rc.Events.lruClient = ccache.New(ccache.Configure[any]().MaxSize(5000).PercentToPrune(10))
 }
 
 // CheckInitialization checks init
@@ -107,17 +112,17 @@ func (rc *cacheClientInterface) GetItem(key string) (string, error) {
 		item := rc.lruClient.Get(key)
 		if item == nil {
 			log.Debug().Msg("Cache item is not found ")
-			return "", errors.New("Cache item is not found ")
+			return "", errors.New("cache item is not found")
 		}
 		if item.Expired() {
 			log.Debug().Msg("Cache item is expired ")
-			return "", errors.New("Cache item is expired ")
+			return "", errors.New("cache item is expired")
 		}
 		if itemValue, ok := item.Value().(string); ok && itemValue != "" {
 			log.Debug().Str("key", key).Msg("Get cache item")
 			return itemValue, nil
 		}
-		return "", errors.New("Cache item failed to convert to string ")
+		return "", errors.New("cache item has an unexpected type")
 	}
 
 	ctx, cancelFn := context.WithTimeout(context.TODO(), defaultTimeout)
@@ -142,17 +147,17 @@ func (rc *cacheClientInterface) GetInt64Item(key string) (int64, error) {
 		item := rc.lruClient.Get(key)
 		if item == nil {
 			log.Debug().Msg("Cache item is not found ")
-			return 0, errors.New("Cache item is not found ")
+			return 0, errors.New("cache item is not found")
 		}
 		if item.Expired() {
 			log.Debug().Msg("Cache item is expired ")
-			return 0, errors.New("Cache item is expired ")
+			return 0, errors.New("cache item is expired")
 		}
 		if itemValue, ok := item.Value().(int64); ok {
 			log.Debug().Str("key", key).Msg("Get cache item")
 			return itemValue, nil
 		}
-		return 0, errors.New("Cache item failed to convert to string ")
+		return 0, errors.New("cache item has an unexpected type")
 	}
 
 	ctx, cancelFn := context.WithTimeout(context.TODO(), defaultTimeout)
@@ -177,7 +182,7 @@ func (rc *cacheClientInterface) DeleteItem(key string) error {
 		success := rc.lruClient.Delete(key)
 		if !success {
 			log.Debug().Str("key", key).Msg("Failed to delete cache item")
-			return errors.New("Cache failed to delete item ")
+			return errors.New("cache failed to delete item")
 		}
 		return nil
 	}
