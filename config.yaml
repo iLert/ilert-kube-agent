@@ -5,8 +5,8 @@ settings:
   ## Multiple API keys: apiKey: "api-key-1,api-key-2,api-key-3"
   # apiKey: <YOUR-API-KEY>
 
-  ## Path to a kubeconfig. Only required if out-of-cluster.
-  # kubeconfig: "~/.kube/config"
+  ## Path to a kubeconfig. Only required if out-of-cluster. Use an absolute path: ~ is not expanded.
+  # kubeconfig: "/home/<user>/.kube/config"
 
   ## The address of the Kubernetes API server. Overrides any value in kubeconfig. Only required if out-of-cluster.
   # master: ""
