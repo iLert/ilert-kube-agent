@@ -371,3 +371,40 @@ func printable(s *string) string {
 	}
 	return *s
 }
+
+func TestReplicasOnlyChange(t *testing.T) {
+	replicas := int64(2)
+	resources := Resources{Replicas: &replicas}
+
+	t.Run("adds no resource patch to a container without resources", func(t *testing.T) {
+		container := corev1.Container{Name: "app", Image: "app:1"}
+		if patches := createContainerResourcePatches(0, &container, &resources); patches != nil {
+			t.Errorf("patches = %v, want none", patches)
+		}
+	})
+
+	t.Run("fails for a daemon set", func(t *testing.T) {
+		clientset := fake.NewClientset(&appsv1.DaemonSet{
+			ObjectMeta: metav1.ObjectMeta{Name: "agent", Namespace: testNamespace},
+			Spec:       appsv1.DaemonSetSpec{Template: podTemplate("agent", "agent:1")},
+		})
+		if _, err := setDaemonSetResources(clientset, testNamespace, "agent", &resources, time.Second); err == nil {
+			t.Error("err = nil, want an error")
+		}
+	})
+
+	t.Run("answers null for a deployment without a replica set for its template", func(t *testing.T) {
+		clientset := fake.NewClientset(&appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: "app", Namespace: testNamespace, UID: "app-uid"},
+			Spec: appsv1.DeploymentSpec{
+				Paused:   true,
+				Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "app"}},
+				Template: podTemplate("app", "app:2"),
+			},
+		})
+		newPodName, err := setDeploymentResources(clientset, testNamespace, "app", &resources, time.Second)
+		if err != nil || newPodName != nil {
+			t.Errorf("setDeploymentResources = %v, %v, want null, nil", printable(newPodName), err)
+		}
+	})
+}

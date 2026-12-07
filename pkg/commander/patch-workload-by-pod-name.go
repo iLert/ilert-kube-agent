@@ -298,6 +298,10 @@ func setDaemonSetResources(clientset kubernetes.Interface, namespace, daemonSetN
 }
 
 func createContainerResourcePatches(containerIndex int, container *corev1.Container, resources *Resources) []map[string]interface{} {
+	if resources.CPULimit == nil && resources.MemoryLimit == nil && resources.CPURequest == nil && resources.MemoryRequest == nil {
+		return nil
+	}
+
 	var patches []map[string]interface{}
 
 	needsResourcesInit := container.Resources.Limits == nil && container.Resources.Requests == nil

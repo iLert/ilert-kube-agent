@@ -162,6 +162,12 @@ func getNewPodNameForStatefulSet(statefulSet *v1.StatefulSet, previousUpdateRevi
 }
 
 func getRunningPodNameForDeployment(deployment *v1.Deployment, currentRS *v1.ReplicaSet, clientset kubernetes.Interface, timeout time.Duration, chPodName chan *string, chError chan error) {
+	// A paused deployment whose template was changed has no replica set for its template yet.
+	if currentRS == nil {
+		chPodName <- nil
+		chError <- errors.New("the deployment has no replica set for its current template")
+		return
+	}
 	time.Sleep(timeout)
 	podList, err := clientset.CoreV1().Pods(deployment.Namespace).List(context.TODO(), metav1.ListOptions{LabelSelector: "pod-template-hash=" + currentRS.Labels["pod-template-hash"], FieldSelector: "status.phase==Running"})
 	if err != nil {
