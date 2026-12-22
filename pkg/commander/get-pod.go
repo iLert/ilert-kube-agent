@@ -37,5 +37,6 @@ func GetPodHandler(ctx *gin.Context, cfg *config.Config) {
 		return
 	}
 
-	ctx.PureJSON(http.StatusOK, pod)
+	// Literal env values and secret-named flags would reach the caller (for ilert: the LLM) verbatim.
+	ctx.PureJSON(http.StatusOK, redactPod(pod))
 }
