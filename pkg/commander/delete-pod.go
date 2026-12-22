@@ -18,9 +18,9 @@ func DeletePodHandler(ctx *gin.Context, cfg *config.Config) {
 		ctx.PureJSON(http.StatusBadRequest, gin.H{"message": "Pod name is required"})
 		return
 	}
-	namespace := ctx.Query("namespace")
-	if namespace == "" {
-		namespace = metav1.NamespaceAll
+	namespace, ok := requireNamespace(ctx)
+	if !ok {
+		return
 	}
 
 	var gracePeriodSeconds *int64

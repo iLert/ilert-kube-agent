@@ -17,7 +17,7 @@ import (
 )
 
 func getNodeKey(node *api.Node) string {
-	return fmt.Sprintf("%s", node.GetName())
+	return node.GetName()
 }
 
 func getNodeDetails(kubeClient *kubernetes.Clientset, node *api.Node) string {

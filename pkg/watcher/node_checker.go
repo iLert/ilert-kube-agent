@@ -16,9 +16,12 @@ var nodeCheckerCron *cron.Cron
 
 func startNodeChecker(cfg *config.Config) {
 	nodeCheckerCron = cron.New()
-	nodeCheckerCron.AddFunc(fmt.Sprintf("@every %s", cfg.Settings.CheckInterval), func() {
+	_, err := nodeCheckerCron.AddFunc(fmt.Sprintf("@every %s", cfg.Settings.CheckInterval), func() {
 		checkNodes(cfg)
 	})
+	if err != nil {
+		log.Error().Err(err).Str("check_interval", cfg.Settings.CheckInterval).Msg("Invalid check interval, node resource checks will not run")
+	}
 
 	log.Info().Msg("Starting nodes checker")
 	nodeCheckerCron.Start()
@@ -67,6 +70,6 @@ func checkNodes(cfg *config.Config) {
 			log.Debug().Msg("Failed to convert object to node, skipping")
 			continue
 		}
-		analyzeNodeResources(node, cfg)
+		_ = analyzeNodeResources(node, cfg) // logs its own errors
 	}
 }

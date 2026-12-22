@@ -11,7 +11,6 @@ import (
 	"github.com/iLert/ilert-kube-agent/pkg/config"
 	"github.com/rs/zerolog/log"
 	v1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func GetPodLogsHandler(ctx *gin.Context, cfg *config.Config) {
@@ -21,14 +20,11 @@ func GetPodLogsHandler(ctx *gin.Context, cfg *config.Config) {
 		ctx.PureJSON(http.StatusBadRequest, gin.H{"message": "Pod name is required"})
 		return
 	}
-	namespace := ctx.Query("namespace")
-	if namespace == "" {
-		namespace = metav1.NamespaceAll
+	namespace, ok := requireNamespace(ctx)
+	if !ok {
+		return
 	}
-	previous := false
-	if ctx.Query("previous") == "true" {
-		previous = true
-	}
+	previous := ctx.Query("previous") == "true"
 	limit := int64(100)
 	limitStr := ctx.Query("limit")
 	newLimit, err := strconv.ParseInt(limitStr, 10, 64)
@@ -53,7 +49,7 @@ func GetPodLogsHandler(ctx *gin.Context, cfg *config.Config) {
 		ctx.String(http.StatusInternalServerError, "Failed to stream logs")
 		return
 	}
-	defer podLogs.Close()
+	defer func() { _ = podLogs.Close() }()
 
 	buf := new(bytes.Buffer)
 	_, err = io.Copy(buf, podLogs)

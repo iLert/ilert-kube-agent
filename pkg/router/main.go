@@ -6,6 +6,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 
 	"github.com/iLert/ilert-kube-agent/pkg/collector"
 	"github.com/iLert/ilert-kube-agent/pkg/commander"
@@ -18,12 +20,15 @@ func Setup(srg *storage.Storage, cfg *config.Config) *gin.Engine {
 
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
-	router.Use(logger.SetLogger(logger.Config{
-		SkipPath: []string{
+	router.Use(logger.SetLogger(
+		logger.WithLogger(func(_ *gin.Context, _ zerolog.Logger) zerolog.Logger {
+			return log.Logger
+		}),
+		logger.WithSkipPath([]string{
 			"/api/health",
 			"/metrics",
-		},
-	}))
+		}),
+	))
 	router.Use(gin.Recovery())
 	router.Use(limits.RequestSizeLimiter(128))
 

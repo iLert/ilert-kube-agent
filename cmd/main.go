@@ -41,20 +41,19 @@ func main() {
 	cfg := parseAndValidateFlags()
 	cfg.Print()
 
+	// The alert rate limiter needs the cache, also in run-once mode.
+	cache.Cache.Init()
+
 	if cfg.GetRunOnce() {
 		watcher.RunOnce(cfg)
 		return
 	}
 
-	cache.Cache.Init()
-
 	memoryLimitMB := memory.GetMemoryLimitMB()
 	memory.StartGlobalMonitor(memoryLimitMB)
 	defer memory.StopGlobalMonitor()
 
-	srg := &storage.Storage{}
-	srg.Init()
-	router := router.Setup(srg, cfg)
+	router := router.Setup(storage.Default, cfg)
 
 	srv := &http.Server{
 		Handler:      router,

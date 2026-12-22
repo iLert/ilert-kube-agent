@@ -7,6 +7,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/informers"
 
+	"github.com/iLert/ilert-kube-agent/pkg/alert"
 	"github.com/iLert/ilert-kube-agent/pkg/config"
 	"github.com/iLert/ilert-kube-agent/pkg/logger"
 	"github.com/iLert/ilert-kube-agent/pkg/memory"
@@ -75,7 +76,7 @@ func Stop() {
 	}
 }
 
-// RunOnce run watcher runs e.g. serverless call
+// RunOnce checks the cluster, all pods and all nodes once, e.g. from a CronJob
 func RunOnce(cfg *config.Config) {
 	log.Info().Msg("Run watcher once")
 
@@ -96,7 +97,7 @@ func RunOnce(cfg *config.Config) {
 
 		for _, pod := range pods.Items {
 			analyzePodStatus(&pod, cfg)
-			analyzePodResources(&pod, cfg)
+			_ = analyzePodResources(&pod, cfg) // logs its own errors
 		}
 	}
 	if cfg.Alarms.Nodes.Enabled {
@@ -108,8 +109,13 @@ func RunOnce(cfg *config.Config) {
 		log.Debug().Msg("Running nodes resource check")
 		for _, node := range nodes.Items {
 			analyzeNodeStatus(&node, cfg)
-			analyzeNodeResources(&node, cfg)
+			_ = analyzeNodeResources(&node, cfg) // logs its own errors
 		}
+	}
+
+	// Non-zero when an alert could not be delivered, so a CronJob sees the failure.
+	if failed := alert.FailedDeliveries(); failed > 0 {
+		log.Fatal().Int64("failed_deliveries", failed).Msg("Watcher finished, but some alert events could not be delivered")
 	}
 
 	log.Info().Msg("Watcher finished")
