@@ -131,6 +131,17 @@ Follow [this guide](deployment/lambda/README.md) please.
 To deploy this project, you can simply run `kubectl apply -f deployment/standard` and a
 Kubernetes service and deployment will be created.
 
+### Permissions
+
+The default role lets ilert's write tools delete pods and patch Deployments and StatefulSets in every namespace.
+Two variants restrict that, and Kubernetes enforces them:
+
+- **Read-only** (`deployment/rbac/read-only/20-role.yaml`): alarms and read tools only; every write tool is refused.
+- **Namespaced** (`deployment/rbac/namespaced/20-role.yaml`): reads everywhere, writes only in the namespaces you
+  list.
+
+See [deployment/rbac/README.md](deployment/rbac/README.md) for how to apply them and what each write tool needs.
+
 ## Getting help
 
 We are happy to respond to [GitHub issues][issues] as well.
