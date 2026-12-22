@@ -12,7 +12,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
-func FindWorkloadByPodName(clientset *kubernetes.Clientset, namespace, podName string) (*WorkloadInfo, error, bool) {
+func FindWorkloadByPodName(clientset kubernetes.Interface, namespace, podName string) (*WorkloadInfo, error, bool) {
 	pod, err := clientset.CoreV1().Pods(namespace).Get(context.TODO(), podName, metav1.GetOptions{})
 	if err != nil {
 		log.Error().Err(err).
@@ -55,7 +55,7 @@ func FindWorkloadByPodName(clientset *kubernetes.Clientset, namespace, podName s
 	return nil, fmt.Errorf("could not determine workload type for pod %s", podName), false
 }
 
-func getNewPodNameForDeployment(deployment *v1.Deployment, currentRS *v1.ReplicaSet, clientset *kubernetes.Clientset, timeout time.Duration, chPodName chan *string, chError chan error) {
+func getNewPodNameForDeployment(deployment *v1.Deployment, currentRS *v1.ReplicaSet, clientset kubernetes.Interface, timeout time.Duration, chPodName chan *string, chError chan error) {
 	for start := time.Now(); start.Add(timeout).After(time.Now()); {
 		deployment, err := clientset.AppsV1().Deployments(deployment.Namespace).Get(context.TODO(), deployment.Name, metav1.GetOptions{})
 		if err != nil {
@@ -110,7 +110,7 @@ func getNewPodNameForDeployment(deployment *v1.Deployment, currentRS *v1.Replica
 	chError <- errors.New("timeout before a new replica is found")
 }
 
-func getNewPodNameForStatefulSet(statefulSet *v1.StatefulSet, currentRevision string, clientset *kubernetes.Clientset, timeout time.Duration, chPodName chan *string, chError chan error) {
+func getNewPodNameForStatefulSet(statefulSet *v1.StatefulSet, currentRevision string, clientset kubernetes.Interface, timeout time.Duration, chPodName chan *string, chError chan error) {
 	for start := time.Now(); start.Add(timeout).After(time.Now()); {
 		statefulSet, err := clientset.AppsV1().StatefulSets(statefulSet.Namespace).Get(context.TODO(), statefulSet.Name, metav1.GetOptions{})
 		if err != nil {
@@ -158,7 +158,7 @@ func getNewPodNameForStatefulSet(statefulSet *v1.StatefulSet, currentRevision st
 	chError <- errors.New("timeout before a new replica is found")
 }
 
-func getRunningPodNameForDeployment(deployment *v1.Deployment, currentRS *v1.ReplicaSet, clientset *kubernetes.Clientset, timeout time.Duration, chPodName chan *string, chError chan error) {
+func getRunningPodNameForDeployment(deployment *v1.Deployment, currentRS *v1.ReplicaSet, clientset kubernetes.Interface, timeout time.Duration, chPodName chan *string, chError chan error) {
 	time.Sleep(timeout)
 	podList, err := clientset.CoreV1().Pods(deployment.Namespace).List(context.TODO(), metav1.ListOptions{LabelSelector: "pod-template-hash=" + currentRS.Labels["pod-template-hash"], FieldSelector: "status.phase==Running"})
 	if err != nil {
@@ -184,7 +184,7 @@ func getRunningPodNameForDeployment(deployment *v1.Deployment, currentRS *v1.Rep
 	}
 }
 
-func getRunningPodNameForStatefulSet(statefulSet *v1.StatefulSet, currentRevision string, clientset *kubernetes.Clientset, timeout time.Duration, chPodName chan *string, chError chan error) {
+func getRunningPodNameForStatefulSet(statefulSet *v1.StatefulSet, currentRevision string, clientset kubernetes.Interface, timeout time.Duration, chPodName chan *string, chError chan error) {
 	time.Sleep(timeout)
 	podList, err := clientset.CoreV1().Pods(statefulSet.Namespace).List(context.TODO(), metav1.ListOptions{LabelSelector: "controller-revision-hash=" + currentRevision})
 	if err != nil {
@@ -211,7 +211,7 @@ func getRunningPodNameForStatefulSet(statefulSet *v1.StatefulSet, currentRevisio
 
 }
 
-func getNewPodNameForDaemonSet(daemonSet *v1.DaemonSet, clientset *kubernetes.Clientset, timeout time.Duration, chPodName chan *string, chError chan error) {
+func getNewPodNameForDaemonSet(daemonSet *v1.DaemonSet, clientset kubernetes.Interface, timeout time.Duration, chPodName chan *string, chError chan error) {
 	for start := time.Now(); start.Add(timeout).After(time.Now()); {
 		daemonSet, err := clientset.AppsV1().DaemonSets(daemonSet.Namespace).Get(context.TODO(), daemonSet.Name, metav1.GetOptions{})
 		if err != nil {
@@ -270,7 +270,7 @@ func getNewPodNameForDaemonSet(daemonSet *v1.DaemonSet, clientset *kubernetes.Cl
 	chError <- errors.New("timeout before a new daemonset pod is found")
 }
 
-func getRunningPodNameForDaemonSet(daemonSet *v1.DaemonSet, clientset *kubernetes.Clientset, timeout time.Duration, chPodName chan *string, chError chan error) {
+func getRunningPodNameForDaemonSet(daemonSet *v1.DaemonSet, clientset kubernetes.Interface, timeout time.Duration, chPodName chan *string, chError chan error) {
 	time.Sleep(timeout)
 	selector, err := metav1.LabelSelectorAsSelector(daemonSet.Spec.Selector)
 	if err != nil {
